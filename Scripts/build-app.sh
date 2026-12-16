@@ -47,7 +47,7 @@ ln -s A "$framework/Versions/Current"
 ln -s Versions/Current/MediaRemoteAdapter "$framework/MediaRemoteAdapter"
 ln -s Versions/Current/Resources "$framework/Resources"
 codesign --force --sign - "$framework"
-codesign --force --sign - "$app"
+Scripts/sign-local.sh "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 mv -f build/Atoll.app "$stage/previous.app" 2>/dev/null || test ! -e build/Atoll.app
 mv "$app" build/Atoll.app

@@ -33,13 +33,13 @@ Scripts/build-app.sh
 open build/Atoll.app
 ```
 
-The build script acquires the local heavy-task guard itself. The first build downloads the pinned [mediaremote-adapter v0.9.1](https://github.com/ungive/mediaremote-adapter/tree/v0.9.1) source, checks its SHA-256, compiles it with Clang and includes the BSD license. No CMake or Xcode GUI is needed. The local signature is ad hoc.
+The build script acquires the local heavy-task guard itself. The first build downloads the pinned [mediaremote-adapter v0.9.1](https://github.com/ungive/mediaremote-adapter/tree/v0.9.1) source, checks its SHA-256, compiles it with Clang and includes the BSD license. No CMake or Xcode GUI is needed. For local builds the script reuses an Atoll-specific signing certificate in `~/Library/Application Support/Atoll/Signing`. Keep this private directory on the build machine. The PKCS#12 file relies on local filesystem permissions and is imported into a temporary keychain only for signing. No system trust settings are changed. Set `ATOLL_SIGNING_IDENTITY` to use an existing code-signing identity instead.
 
 Hover at the top center to expand. Move out for 320 ms to collapse, or click outside immediately. Click the fixed top-left icons or swipe horizontally to switch pages. Scroll down from music to open tasks. Scroll up at the top of the list to return to music. Global keyboard shortcuts are passive events subject to macOS accessibility permissions. The foreground app can also receive those keys.
 
 Right-click the island to quit or toggle playback visibility while collapsed. Atoll defaults to showing playback and atomically saves the setting as `showPlaybackWhenCollapsed` in `~/.atoll/config.json`. Other configuration keys are preserved.
 
-The NetEase heart presses the running player's favorite menu item in the background. On first click, allow Atoll in System Settings → Privacy & Security → Accessibility, then click again. Apple Music uses AppleScript and may request Automation permission. Other players need to advertise a favorite command.
+The NetEase heart presses the running player's favorite menu item in the background. An untrusted build shows a settings button inside the island. The same action is in the context menu. It reveals the running app in Finder and opens Accessibility settings. After migrating from an ad hoc build, remove the stale Atoll entry if necessary and drag the selected app into the list. Click the heart again to retry. Apple Music uses AppleScript and may request Automation permission. Other players need to advertise a favorite command.
 
 Run `Scripts/seed-demo-todos.sh` to add eight local examples only when the file is absent. The explicit `--force` flag replaces it. Phase 1 opens HTTP(S) links and app deep links on click. Shell actions, MCP, the standalone CLI and widgets are outside this build.
 

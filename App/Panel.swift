@@ -69,6 +69,9 @@ import AtollCore
         let menu = NSMenu()
         displayItem.target = self
         menu.addItem(displayItem)
+        island.repairAccess = { [weak self] in self?.showAccessibility() }
+        let access = menu.addItem(withTitle: "设置辅助功能…", action: #selector(showAccessibility), keyEquivalent: "")
+        access.target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Atoll", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         island.menu = menu
@@ -112,6 +115,15 @@ import AtollCore
         render(small)
         visibilityChanged()
         island.scroll.reset()
+    }
+
+    @objc private func showAccessibility() {
+        collapse()
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+        if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        {
+            NSWorkspace.shared.open(pane)
+        }
     }
 
     @objc private func toggleDisplay() {

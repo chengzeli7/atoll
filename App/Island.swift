@@ -11,6 +11,17 @@ import AtollCore
     let wave = Spectrum()
     var switchPage: (Bool) -> Void = { _ in }
     var open: () -> Void = {}
+    var repairAccess: () -> Void = {}
+    private lazy var accessButton: Control = {
+        let button = Control(CGRect(x: 331, y: 10, width: 117, height: 26), "设置辅助功能", rest: 0.08) { [weak self] in
+            self?.repairAccess()
+        }
+        button.imagePosition = .noImage
+        button.title = "设置辅助功能…"
+        button.font = .systemFont(ofSize: 11, weight: .medium)
+        button.contentTintColor = ink(0.85)
+        return button
+    }()
     var leave: () -> Void = {}
     var surface = Surface.idle
     var tasks = TodoList()
@@ -59,6 +70,7 @@ import AtollCore
     private func mountControls() {
         mounted = true
         addSubview(pages)
+        addSubview(accessButton)
         for view in [heart, previous, play, next] {
             addSubview(view)
         }
@@ -92,6 +104,7 @@ import AtollCore
         let supported =
             media.track?.bundleIdentifier == NetEaseMenu.bundleID
             || media.track?.bundleIdentifier == "com.apple.Music" || media.track?.supports(106) == true
+        accessButton.isHidden = !music || !media.favorites.needsAccess
         heart.isHidden = !music || !supported
         heart.isEnabled = !media.favorites.busy
         let liked = media.favorites.liked ?? media.track?.isLiked ?? false

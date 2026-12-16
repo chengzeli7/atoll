@@ -60,3 +60,32 @@ import Testing
     #expect(try track.identity == decode("First", 2).identity)
     #expect(try track.identity != decode("Second", 1).identity)
 }
+
+@MainActor @Test func deniedFavoritesStayQuietAndRecheckTrust() throws {
+    var allowed = false
+    var checks = 0
+    var updates = 0
+    let favorites = Favorites {
+        checks += 1
+        return allowed
+    }
+    let song = try JSONDecoder().decode(
+        Track.self,
+        from: Data(
+            #"{"title":"Track","bundleIdentifier":"com.netease.163music"}"#.utf8))
+    favorites.changed = { updates += 1 }
+    favorites.refresh(song)
+    #expect(!favorites.needsAccess)
+    for _ in 0..<5 {
+        favorites.toggle(song) { Issue.record("Denied favorite must not invoke a transport command") }
+    }
+    #expect(favorites.needsAccess)
+    #expect(updates == 1)
+    #expect(checks == 6)
+    #expect(!favorites.busy)
+    allowed = true
+    favorites.refresh(song, force: true)
+    #expect(!favorites.needsAccess)
+    #expect(favorites.message == nil)
+    #expect(checks == 7)
+}

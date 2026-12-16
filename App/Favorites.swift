@@ -62,6 +62,25 @@ enum NetEaseMenu {
 }
 
 @MainActor final class Favorites {
+    private let trusted: () -> Bool
+    private(set) var needsAccess = false
+    init(trusted: @escaping () -> Bool = { AXIsProcessTrusted() }) {
+        self.trusted = trusted
+    }
+
+    private func checkAccess(userInitiated: Bool) -> Bool {
+        let allowed = trusted()
+        if allowed {
+            if needsAccess { message = nil }
+            needsAccess = false
+        } else if userInitiated && !needsAccess {
+            needsAccess = true
+            message = "请在辅助功能中添加当前运行的 Atoll"
+            changed()
+        }
+        return allowed
+    }
+
     private var selection: [String?] = []
     private var request: Task<Void, Never>?
     private(set) var liked: Bool?
@@ -75,12 +94,13 @@ enum NetEaseMenu {
             request?.cancel()
             selection = key
             liked = nil
+            needsAccess = false
             message = nil
             busy = false
         } else if !force || busy {
             return
         }
-        if track?.bundleIdentifier == NetEaseMenu.bundleID && AXIsProcessTrusted() {
+        if track?.bundleIdentifier == NetEaseMenu.bundleID && checkAccess(userInitiated: false) {
             netEase(press: false)
         }
     }
@@ -89,13 +109,7 @@ enum NetEaseMenu {
         guard !busy, let track else { return }
         switch track.bundleIdentifier {
         case NetEaseMenu.bundleID:
-            guard AXIsProcessTrusted() else {
-                let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-                _ = AXIsProcessTrustedWithOptions(options)
-                message = "请在系统设置 → 隐私与安全性 → 辅助功能中允许 Atoll，然后重试"
-                changed()
-                return
-            }
+            guard checkAccess(userInitiated: true) else { return }
             netEase(press: true)
         case "com.apple.Music":
             guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Music").isEmpty else {

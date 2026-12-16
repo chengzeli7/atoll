@@ -55,11 +55,12 @@ import OSLog
         {
             monitors.append(outside)
         }
-        if let keys = NSEvent.addGlobalMonitorForEvents(
-            matching: .keyDown,
-            handler: { [weak self] event in
-                MainActor.assumeIsolated { self?.key(event) }
-            })
+        if AXIsProcessTrusted(),
+            let keys = NSEvent.addGlobalMonitorForEvents(
+                matching: .keyDown,
+                handler: { [weak self] event in
+                    MainActor.assumeIsolated { self?.key(event) }
+                })
         {
             monitors.append(keys)
         }
