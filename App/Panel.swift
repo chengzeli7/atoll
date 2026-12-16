@@ -1,0 +1,241 @@
+import AppKit
+import AtollCore
+
+@MainActor final class Panel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    let island: Island
+    private let root = Canvas(frame: .zero)
+    private let silhouette = CAShapeLayer()
+    private let display: CGRect
+    private var target: Surface?
+    private var transitionID = 0
+    private var swallowHover = false
+    private var wheel = WheelGesture()
+    private let grace = ExitGrace()
+    private var lastPageMusic = true
+    var visibilityChanged: () -> Void = {}
+    var willOpen: () -> Void = {}
+    var expanded: Bool { island.surface.expanded }
+
+    init(screen: NSScreen, media: Media) {
+        display = screen.frame
+        island = Island(media)
+        super.init(
+            contentRect: Surface.idle.frame(on: display), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isOpaque = false
+        hasShadow = false
+        backgroundColor = .clear
+        isMovable = false
+        acceptsMouseMovedEvents = true
+        animationBehavior = .none
+        contentView = root
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor.black.cgColor
+        root.layer?.mask = silhouette
+        root.addSubview(island)
+        island.safeTop = screen.safeAreaInsets.top
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            island.hardwareWidth = max(0, right.minX - left.maxX)
+        }
+        island.open = { [weak self] in
+            self?.grace.cancel()
+            self?.expand()
+        }
+        island.leave = { [weak self] in self?.pointerLeft() }
+        island.switchPage = { [weak self] in self?.select(music: $0) }
+        island.scroll.hold = { [weak self] held in
+            guard let self, self.island.tasks.frozen != held else { return }
+            self.island.tasks.frozen = held
+            if !held { self.refresh() }
+        }
+        island.scroll.rows.clicked = { [weak self] item in
+            guard let self, self.island.tasks.current(item), let url = item.action?.destination else { return }
+            if NSWorkspace.shared.open(url) { self.collapse() }
+        }
+        let menu = NSMenu()
+        menu.addItem(withTitle: "退出 Atoll", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        island.menu = menu
+        refresh()
+    }
+
+    func contains(_ event: NSEvent) -> Bool {
+        let point = root.convert(event.locationInWindow, from: nil)
+        return Self.path(island.surface, in: root.bounds.width).contains(point)
+    }
+
+    func setTasks(_ list: [Todo]) {
+        island.tasks.replace(list)
+        refresh()
+    }
+
+    func expand() {
+        guard !expanded, !swallowHover else { return }
+        wheel = WheelGesture()
+        willOpen()
+        island.tasks.frozen = false
+        let music = island.media.track?.playing == true && lastPageMusic
+        render(music ? .music : .tasks(island.tasks.visible.count))
+        visibilityChanged()
+    }
+
+    func select(music: Bool) {
+        guard expanded, !music || island.media.track != nil else { return }
+        lastPageMusic = music
+        render(music ? .music : .tasks(island.tasks.visible.count))
+        if music { island.scroll.reset() }
+    }
+
+    func collapse() {
+        guard expanded else { return }
+        grace.cancel()
+        let small: Surface = island.media.track == nil ? .idle : .pill
+        swallowHover = small.frame(on: display).contains(NSEvent.mouseLocation)
+        render(small)
+        visibilityChanged()
+        island.scroll.reset()
+    }
+
+    func refresh() {
+        if expanded {
+            render(
+                island.surface == .music && island.media.track != nil ? .music : .tasks(island.tasks.visible.count)
+            )
+        } else {
+            render(island.media.track == nil ? .idle : .pill)
+        }
+    }
+
+    var pointerInside: Bool {
+        let point = root.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+        return Self.path(island.surface, in: root.bounds.width).contains(point)
+    }
+
+    func pointerLeft() {
+        guard expanded else {
+            if !pointerInside { swallowHover = false }
+            return
+        }
+        grace.leave(
+            inside: { [weak self] in self?.pointerInside != false },
+            held: { [weak self] in NSEvent.pressedMouseButtons != 0 || self?.island.scrubber.dragging == true },
+            collapse: { [weak self] in self?.collapse() })
+    }
+
+    func routeScroll(_ event: NSEvent, global: Bool) -> Bool {
+        guard expanded, pointerInside, !island.scrubber.dragging else { return false }
+        let result = wheel.route(
+            dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+            precise: event.hasPreciseScrollingDeltas && !event.phase.isEmpty,
+            shift: event.modifierFlags.contains(.shift),
+            momentum: !event.momentumPhase.isEmpty, began: event.phase.contains(.began),
+            time: event.timestamp, music: island.surface == .music)
+        switch result {
+        case .switchPage:
+            select(music: island.surface != .music)
+            return true
+        case .consume: return true
+        case .pass:
+            if !island.scroll.isHidden && island.tasks.visible.count > 4 {
+                let local = island.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+                if global || event.window !== self || !island.scroll.frame.contains(local) {
+                    island.scroll.scrollWheel(with: event)
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if !expanded && event.type == .leftMouseDown { swallowHover = false }
+        super.sendEvent(event)
+        if expanded && [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type) && !pointerInside {
+            pointerLeft()
+        }
+    }
+
+    static func path(_ page: Surface, in width: CGFloat) -> CGPath {
+        let l = (width - page.size.width) / 2
+        let r = width - l
+        let e = page.ear
+        let b = page.corner
+        let h = page.size.height
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: l - e, y: 0))
+        p.addQuadCurve(to: CGPoint(x: l, y: e), control: CGPoint(x: l, y: 0))
+        p.addLine(to: CGPoint(x: l, y: h - b))
+        p.addCurve(
+            to: CGPoint(x: l + b, y: h), control1: CGPoint(x: l, y: h - b * 0.38),
+            control2: CGPoint(x: l + b * 0.38, y: h))
+        p.addLine(to: CGPoint(x: r - b, y: h))
+        p.addCurve(
+            to: CGPoint(x: r, y: h - b), control1: CGPoint(x: r - b * 0.38, y: h),
+            control2: CGPoint(x: r, y: h - b * 0.38))
+        p.addLine(to: CGPoint(x: r, y: e))
+        p.addQuadCurve(to: CGPoint(x: r + e, y: 0), control: CGPoint(x: r, y: 0))
+        p.closeSubpath()
+        return p
+    }
+
+    private func position(_ page: Surface, in area: CGSize) {
+        let frame = CGRect(
+            x: display.midX - area.width / 2, y: display.maxY - area.height,
+            width: area.width, height: area.height)
+        if self.frame != frame { setFrame(frame, display: false) }
+        silhouette.frame = CGRect(origin: .zero, size: area)
+        silhouette.path = Self.path(page, in: area.width)
+        island.frame = CGRect(
+            x: (area.width - page.size.width) / 2, y: 0,
+            width: page.size.width, height: page.size.height)
+    }
+
+    private func render(_ page: Surface) {
+        let old = target ?? page
+        target = page
+        guard old.size != page.size || island.frame.isEmpty else {
+            island.refresh(page)
+            return
+        }
+        transitionID += 1
+        let ticket = transitionID
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = old != page && !reduced
+        let finalSize = CGSize(width: page.size.width + 2 * page.ear, height: page.size.height)
+        let area =
+            animate
+            ? CGSize(width: max(frame.width, finalSize.width), height: max(frame.height, finalSize.height))
+            : finalSize
+        let start = silhouette.presentation()?.path
+        let sameWidth = area.width == frame.width
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        position(page, in: area)
+        island.refresh(page)
+        if animate {
+            let spring = CASpringAnimation(keyPath: "path")
+            spring.mass = 1
+            spring.stiffness = 240
+            spring.damping = 27
+            spring.fromValue = sameWidth ? start ?? Self.path(old, in: area.width) : Self.path(old, in: area.width)
+            spring.toValue = silhouette.path
+            spring.duration = 0.5
+            silhouette.add(spring, forKey: "shape")
+            if area != finalSize {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    guard let self, self.transitionID == ticket else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.position(page, in: finalSize)
+                    CATransaction.commit()
+                }
+            }
+        }
+        CATransaction.commit()
+    }
+}

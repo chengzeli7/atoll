@@ -23,15 +23,37 @@ Existing macOS notch utilities carry years of legacy compatibility layers, unuse
 | Track-switch window geometry shift | 0 pt (locked expanded frame) |
 | Minimum OS | macOS 27.0+ (Apple Silicon / Swift 6) |
 
-## Planned Repository Structure
+## Run Phase 1 locally
+
+On Apple Silicon with macOS 27+ and the Swift 6.4 command-line toolchain, run from this checkout:
+
+```sh
+~/.local/bin/ze-heavy-guard -- swift test -j 2
+Scripts/build-app.sh
+open build/Atoll.app
+```
+
+The build script acquires the local heavy-task guard itself. The first build downloads the pinned [mediaremote-adapter v0.9.1](https://github.com/ungive/mediaremote-adapter/tree/v0.9.1) source, checks its SHA-256, compiles it with Clang and includes the BSD license. No CMake or Xcode GUI is needed. The local signature is ad hoc.
+
+Hover at the top center to expand. Move out for 320 ms to collapse, or click outside immediately. Swipe horizontally to switch pages. A vertical mouse wheel opens tasks from music and scrolls the list. Use Shift with the wheel to switch back. Right-click the island background to quit. Keyboard shortcuts are passive global events, subject to macOS accessibility permissions. The foreground app can also receive those keys. If the player does not advertise the favorite command, the heart remains disabled.
+
+Run `Scripts/seed-demo-todos.sh` to add eight local examples only when the file is absent. The explicit `--force` flag replaces it. Phase 1 opens HTTP(S) links and app deep links on click. Shell actions, MCP, the standalone CLI and widgets are outside this build.
+
+To run a passive check against an active media session, use the command below and change songs during the 30-second capture. It checks the AppKit frame without putting a second window on screen.
+
+```sh
+ATOLL_LIVE_BUNDLE="$PWD/build/Atoll.app" ~/.local/bin/ze-heavy-guard -- swift test -j 2 --filter liveEvents
+```
+
+## Repository Structure
 
 ```text
 atoll/
 ├── App/                  # Window shell, multi-display geometry, lifecycle
 ├── Modules/
-│   ├── Media/            # mediaremote-adapter bridge, artwork cache, 1 Hz clock
-│   └── Tasks/            # Borderless agent task list & DispatchSource file watcher
-├── AgentBridge/          # Standalone MCP server & `atoll` CLI (Phase 2)
+│   ├── Media/            # Media event decoding and monotonic playback clock
+│   └── Tasks/            # Todo protocol, ordering and DispatchSource file watcher
+├── Tests/                # Data, panel, rendering and opt-in live media checks
 ├── Scripts/              # Pure CLI build, .app bundle assembly & local codesign
 └── docs/
     ├── ARCHITECTURE.md   # Technical architecture & performance redlines
