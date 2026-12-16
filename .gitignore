@@ -1,0 +1,20 @@
+# macOS & Xcode
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserdata
+*.xcscmblueprint
+xcuserdata/
+build/
+*.app
+*.dmg
+*.dSYM.zip
+*.dSYM
+
+# Local secrets & user runtime data
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.provisionprofile
