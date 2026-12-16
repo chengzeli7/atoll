@@ -1,8 +1,11 @@
 import AppKit
 import AtollCore
+import OSLog
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let media = Media()
+    private let preferences = Preferences(
+        folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll"))
     private var panels: [Panel] = []
     private var monitors: [Any] = []
     private var watcher: DirectoryWatch?
@@ -10,6 +13,9 @@ import AtollCore
     private var deadline: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Logger(subsystem: "app.atoll.island", category: "startup").notice(
+            "Accessibility trusted: \(AXIsProcessTrusted(), privacy: .public)")
+        preferences.changed = { [weak self] in self?.panels.forEach { $0.refresh() } }
         media.changed = { [weak self] in self?.panels.forEach { $0.refresh() } }
         rebuild()
         NotificationCenter.default.addObserver(
@@ -119,7 +125,7 @@ import AtollCore
             panel.close()
         }
         panels = NSScreen.screens.map { screen in
-            let panel = Panel(screen: screen, media: media)
+            let panel = Panel(screen: screen, media: media, preferences: preferences)
             panel.willOpen = { [weak self] in self?.panels.forEach { $0.collapse() } }
             panel.visibilityChanged = { [weak self] in self?.updateMonitors() }
             panel.setTasks(items)

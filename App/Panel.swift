@@ -5,6 +5,9 @@ import AtollCore
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     let island: Island
+    private let preferences: Preferences
+    private let displayItem = NSMenuItem(title: "合上时展示播放内容", action: #selector(toggleDisplay), keyEquivalent: "")
+    private var collapsed: Surface { preferences.showPlayback && island.media.track != nil ? .pill : .idle }
     private let root = Canvas(frame: .zero)
     private let silhouette = CAShapeLayer()
     private let display: CGRect
@@ -18,7 +21,12 @@ import AtollCore
     var willOpen: () -> Void = {}
     var expanded: Bool { island.surface.expanded }
 
-    init(screen: NSScreen, media: Media) {
+    init(
+        screen: NSScreen, media: Media,
+        preferences: Preferences = Preferences(
+            folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll"))
+    ) {
+        self.preferences = preferences
         display = screen.frame
         island = Island(media)
         super.init(
@@ -59,8 +67,12 @@ import AtollCore
             if NSWorkspace.shared.open(url) { self.collapse() }
         }
         let menu = NSMenu()
+        displayItem.target = self
+        menu.addItem(displayItem)
+        menu.addItem(.separator())
         menu.addItem(withTitle: "退出 Atoll", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         island.menu = menu
+        root.menu = menu
         refresh()
     }
 
@@ -78,6 +90,7 @@ import AtollCore
         guard !expanded, !swallowHover else { return }
         wheel = WheelGesture()
         willOpen()
+        island.media.favorites.refresh(island.media.track, force: true)
         island.tasks.frozen = false
         let music = island.media.track?.playing == true && lastPageMusic
         render(music ? .music : .tasks(island.tasks.visible.count))
@@ -94,20 +107,25 @@ import AtollCore
     func collapse() {
         guard expanded else { return }
         grace.cancel()
-        let small: Surface = island.media.track == nil ? .idle : .pill
+        let small = collapsed
         swallowHover = small.frame(on: display).contains(NSEvent.mouseLocation)
         render(small)
         visibilityChanged()
         island.scroll.reset()
     }
 
+    @objc private func toggleDisplay() {
+        do { try preferences.toggle() } catch { NSApplication.shared.presentError(error) }
+    }
+
     func refresh() {
+        displayItem.state = preferences.showPlayback ? .on : .off
         if expanded {
             render(
                 island.surface == .music && island.media.track != nil ? .music : .tasks(island.tasks.visible.count)
             )
         } else {
-            render(island.media.track == nil ? .idle : .pill)
+            render(collapsed)
         }
     }
 
@@ -132,7 +150,8 @@ import AtollCore
         let result = wheel.route(
             dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas && !event.phase.isEmpty,
-            shift: event.modifierFlags.contains(.shift),
+            atTop: island.scroll.isHidden || island.tasks.visible.count <= 4
+                || island.scroll.contentView.bounds.minY <= 1,
             momentum: !event.momentumPhase.isEmpty, began: event.phase.contains(.began),
             time: event.timestamp, music: island.surface == .music)
         switch result {
@@ -153,6 +172,12 @@ import AtollCore
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .rightMouseDown, contains(event), let menu = island.menu {
+            grace.cancel()
+            NSMenu.popUpContextMenu(menu, with: event, for: island)
+            if expanded && !pointerInside { pointerLeft() }
+            return
+        }
         if !expanded && event.type == .leftMouseDown { swallowHover = false }
         super.sendEvent(event)
         if expanded && [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type) && !pointerInside {

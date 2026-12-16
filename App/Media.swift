@@ -13,7 +13,7 @@ struct Artwork: Sendable {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: 128,
+                kCGImageSourceThumbnailMaxPixelSize: 176,
             ] as CFDictionary
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
             let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
@@ -38,36 +38,55 @@ struct Artwork: Sendable {
     private var trackGeneration = Generation()
     private var decoding: Task<Void, Never>?
     private var bytes: Data?
-    private var previousBytes: Data?
+    private var placeholder: Task<Void, Never>?
     private var stream: Process?
     private var retries = 0
     private let commands = DispatchQueue(label: "atoll.controls")
     var changed: () -> Void = {}
+    let favorites = Favorites()
+
+    init() {
+        favorites.changed = { [weak self] in self?.changed() }
+    }
+
+    func toggleFavorite() {
+        favorites.toggle(track) { self.send(106) }
+    }
 
     func accept(_ next: Track?) {
         let changedSong = track?.identity != next?.identity
         if changedSong {
             trackGeneration.advance()
             decoding?.cancel()
-            previousBytes = next == nil ? nil : bytes
+            placeholder?.cancel()
             bytes = nil
-            artwork = nil
+            if next == nil {
+                artwork = nil
+            } else if artwork != nil {
+                placeholder = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+                    self?.artwork = nil
+                    self?.changed()
+                }
+            }
         }
         track = next
+        favorites.refresh(next)
         if let next { clock = next.playback() }
         changed()
         guard let data = next?.artworkData, !data.isEmpty, bytes != data else { return }
-        // A player can echo the last cover before the new one arrives.
-        let delayed = data == previousBytes
-        previousBytes = nil
         bytes = data
         let token = trackGeneration.advance()
         decoding?.cancel()
         decoding = Task { [weak self] in
-            if delayed { try? await Task.sleep(for: .milliseconds(650)) }
             guard !Task.isCancelled else { return }
             let result = await Task.detached(priority: .utility) { Artwork(data) }.value
             guard let self, self.trackGeneration.accepts(token) else { return }
+            guard let result else {
+                self.bytes = nil
+                return
+            }
+            self.placeholder?.cancel()
             self.artwork = result
             self.changed()
         }

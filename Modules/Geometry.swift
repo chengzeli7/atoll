@@ -10,8 +10,8 @@ public enum Surface: Equatable, Sendable {
         switch self {
         case .idle: CGSize(width: 184, height: 31)
         case .pill: CGSize(width: 244, height: 32)
-        case .music: CGSize(width: 468, height: 150)
-        case .tasks(let count): CGSize(width: 468, height: count == 0 ? 138 : CGFloat(min(224, 72 + count * 34)))
+        case .music: CGSize(width: 468, height: 162)
+        case .tasks(let count): CGSize(width: 468, height: count == 0 ? 148 : CGFloat(min(228, 72 + count * 34)))
         }
     }
     public var ear: CGFloat { expanded ? 10 : 6 }

@@ -130,7 +130,7 @@ let amber = NSColor(srgbRed: 0.96, green: 0.73, blue: 0.32, alpha: 1)
     private var identity: [String?]?
     init(_ media: Media) {
         self.media = media
-        super.init(frame: CGRect(x: 22, y: 73, width: 424, height: 20))
+        super.init(frame: CGRect(x: 126, y: 88, width: 322, height: 25))
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero, options: [.inVisibleRect, .activeAlways, .mouseEnteredAndExited],
@@ -171,7 +171,7 @@ let amber = NSColor(srgbRed: 0.96, green: 0.73, blue: 0.32, alpha: 1)
     }
     override func mouseDragged(with event: NSEvent) {
         guard identity != nil, identity == media.track?.identity else { return }
-        fraction = min(1, max(0, (convert(event.locationInWindow, from: nil).x - 47) / 330))
+        fraction = min(1, max(0, convert(event.locationInWindow, from: nil).x / bounds.width))
         needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
@@ -187,16 +187,15 @@ let amber = NSColor(srgbRed: 0.96, green: 0.73, blue: 0.32, alpha: 1)
             guard total > 0, t.isFinite, t < 1e9 else { return "–:––" }
             return String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
         }
-        label(time(elapsed), CGRect(x: 0, y: 0, width: 44, height: 20), 10, color: ink(0.48), digits: true)
+        label(time(elapsed), CGRect(x: 0, y: 11, width: 64, height: 14), 10, color: ink(0.46), digits: true)
         label(
-            "−" + time(total - elapsed), CGRect(x: 380, y: 0, width: 44, height: 20), 10,
-            color: ink(0.48), alignment: .right, digits: true)
+            time(total), CGRect(x: bounds.width - 64, y: 11, width: 64, height: 14), 10,
+            color: ink(0.46), alignment: .right, digits: true)
         let hot = (hovering || fraction != nil) && media.track?.supports(24) == true
-        let height = hot ? 5.5 : 3.5
-        var rail = CGRect(x: 47, y: 10 - height / 2, width: 330, height: height)
-        fill(rail, height / 2, ink(0.14))
+        let height: CGFloat = hot ? 6 : 4
+        var rail = CGRect(x: 0, y: 5.5 - height / 2, width: bounds.width, height: height)
+        fill(rail, height / 2, ink(0.16))
         rail.size.width *= total > 0 ? elapsed / total : 0
-        fill(rail, height / 2, ink(0.9))
-        if hot { fill(CGRect(x: rail.maxX - 4, y: 6, width: 8, height: 8), 4, .white) }
+        fill(rail, height / 2, .white)
     }
 }

@@ -35,15 +35,16 @@
 - Phase 1 starts with an empirical capability probe on **macOS 27.2 + NetEase Cloud Music** to verify exact fields (`elapsedTime`, `timestamp`, `duration`, `playbackRate`, `artworkData`, play/pause, next/prev, seek, favorite).
 
 ### Eliminating Track-Switch Jitter
-- Lock the expanded card frame (`width × height`) and each internal slot (fixed `64×64` artwork box, single-line clipped title/artist with smooth marquee only if overflowing, fixed progress bar height).
-- Tag every incoming artwork payload with a monotonically increasing `trackGeneration`. Decode and downsample artwork to exact display pixel size (`128×128` @2x) off the main actor via `CGImageSourceCreateThumbnailAtIndex`. Discard stale callbacks if `trackGeneration` changed.
+- Lock the expanded card frame (`width × height`) and each internal slot (fixed `88×88` artwork box, single-line clipped title/artist with smooth marquee only if overflowing, fixed progress bar height).
+- Tag every incoming artwork payload with a monotonically increasing `trackGeneration`. Decode and downsample artwork to display pixel size (up to `176×176` @2x) off the main actor via `CGImageSourceCreateThumbnailAtIndex`. Discard stale callbacks if `trackGeneration` changed.
+- Identify a song by title, artist and album. Keep a decoded image across missing, empty and malformed artwork updates. On track changes, hold the previous cover for up to 450 ms while decoding the replacement.
 - Cross-fade strictly on the image layer (`opacity` transition); never animate container bounds on track changes.
 
 ### Real-Time Progress Without CPU Drain
 - Store immutable playback anchor: `(baseElapsed: TimeInterval, anchorUptime: ContinuousClock.Instant, duration: TimeInterval, playbackRate: Double, isPlaying: Bool)`.
 - Compute live elapsed time on demand:
   `elapsed = clamp(baseElapsed + (now - anchorUptime) * playbackRate, 0, duration)`
-- Drive UI updates via a single 1 Hz `TimelineView(.periodic(from: .now, by: 1.0))` **mounted exclusively when `isExpanded && isPlaying`**.
+- Drive UI updates via a single 1 Hz AppKit timer **mounted exclusively when `isExpanded && isPlaying`**.
 - Collapsed or paused state unmounts the timeline completely → **0% CPU**.
 
 ---
@@ -52,20 +53,11 @@
 
 Rather than cramming a media player and task list into a crowded split card—or adding a clunky bottom tab bar—Atoll uses a **Single-Island Dual-Mode** layout where width stays strictly locked at **`468pt`** and height smoothly morphs with gentle damping (`~500ms`, minimal overshoot):
 
-- **Mode 1 · Music (`468×150pt` locked)**:
-  - Generous Apple Live Activity negative space with subtle radial ambient cover glow.
-  - Top row: `56×56pt` artwork (no noisy corner source badges) + track title/artist + whisper-quiet slow-breathing 6-bar spectrum.
-  - Inline scrubber row: tabular elapsed time — hover-thickening progress track with thumb — remaining time on one crisp line.
-  - Transport row: subtle heart toggle on left, centered Previous / Play·Pause / Next, and a balanced translucent **Tasks counter button** (`≡ N`, muted amber numeral only when urgent) on the right.
-- **Mode 2 · Tasks (`468pt × adaptive`, capped at `224pt`)**:
-  - Header: left `Agent 任务` + muted summary (`N 待拍 · M 项`); right **contextual live mini now-playing capsule** (`16pt` artwork + track title + mini spectrum) that springs straight back to Music in one click (hidden when no media is playing).
-  - **Borderless Linear / Raycast rows (`32pt` height)**: zero nested card borders and zero permanent chevrons. Only `needs_you` rows receive a soft warm-amber wash; all other rows illuminate softly only on hover (chevron fades in on hover).
-  - **Scalable list (5–10+ items)**: `0–4` items size cleanly without scrollbars; `5+` items cap height at `224pt` with a velvety pure-black bottom fade mask and smooth trackpad inertial scrolling (list order freezes while hovering/scrolling to prevent misclicks).
-- **Effortless Mode Switching**:
-  - Contextual corner capsule/button (top-right live mini-player on Tasks, bottom-right task counter on Music)
-  - Two-finger horizontal trackpad swipe inside the island or `←` / `→` arrow keys
-  - Ultra-fine 2.5pt iOS-style hairline pager dashes tucked at the bottom edge (zero text chrome)
-  - Smart open default: if no music is playing, expanding opens **Tasks** directly; while playing, restores the last active mode.
+- Both pages share a 72 × 26 pt capsule at (20, 10). A matched geometry animation moves the 34 × 22 pt selection between two fixed buttons.
+- **Music (468 × 162 pt)** pairs an 88 pt cover and local glow with a single column of song metadata, scrubber, time labels and playback controls. NetEase favorites use the background Accessibility menu. Apple Music uses AppleScript.
+- **Tasks (468 pt wide, up to 228 pt tall)** keeps a monochrome count at top right. The list uses 32 pt rows with an amber wash for decisions. Beyond four rows, a fading edge and native scrolling reveal the remaining items. Freeze order under the pointer and while scrolling.
+- Use the icons, horizontal swipes or arrow keys. Scroll down on music to enter tasks. Scroll up at the top of tasks to return. Vertical inertia alone never switches pages.
+- Without playback, open tasks. During playback, remember the last page. Right-click to disable collapsed playback independently of expanded controls.
 
 ---
 

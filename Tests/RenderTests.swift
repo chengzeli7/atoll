@@ -5,7 +5,7 @@ import Testing
 @testable import AtollCore
 
 // Render only our own views. This never reads a display or requests screen recording.
-@MainActor @Test func renderSurfaces() throws {
+@MainActor @Test func renderSurfaces() async throws {
     _ = NSApplication.shared
     let media = Media()
     let panel = Panel(screen: try #require(NSScreen.screens.first), media: media)
@@ -16,7 +16,7 @@ import Testing
         Track.self,
         from: Data(
             """
-            {"title":"难念的经","artist":"周华健","playing":true,"durationMicros":288624041,
+            {"bundleIdentifier":"com.netease.163music","title":"难念的经","artist":"周华健","playing":true,"durationMicros":288624041,
              "elapsedTimeMicros":175099020,"playbackRate":1}
             """.utf8))
     media.accept(track)
@@ -39,6 +39,8 @@ import Testing
         #expect(view.frame.size == page.size)
         #expect(view.scrubber.isHidden == (page != .music))
         if let directory {
+            try await Task.sleep(for: .milliseconds(360))
+            view.layoutSubtreeIfNeeded()
             let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: rep)
             let image = try #require(rep.representation(using: .png, properties: [:]))

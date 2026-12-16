@@ -8,16 +8,16 @@ struct WheelGesture {
     private var locked = false
 
     mutating func route(
-        dx: Double, dy: Double, precise: Bool, shift: Bool, momentum: Bool,
+        dx: Double, dy: Double, precise: Bool, atTop: Bool, momentum: Bool,
         began: Bool, time: Double, music: Bool
     ) -> Result {
-        let horizontal = shift || abs(dx) > abs(dy)
+        let horizontal = abs(dx) > abs(dy)
         if momentum { return horizontal || (locked && time - last < 0.32) ? .consume : .pass }
         if began || time - last > 0.32 {
             locked = false
             distance = 0
         }
-        if !horizontal && (!music || precise) {
+        if !horizontal && (precise || (music ? dy >= 0 : dy <= 0 || !atTop)) {
             distance = 0
             return .pass
         }

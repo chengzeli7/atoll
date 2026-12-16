@@ -12,14 +12,14 @@
    - Swift 6 / macOS 27 SwiftPM package + CLI `.app` bundler & `codesign` script (`swift build` / `swift test` / `open Atoll.app`).
    - Multi-display borderless `NSPanel` with top-center anchors and crisp concave top ears (`6pt` collapsed / `10pt` expanded).
    - Pure empty obsidian default notch when idle (zero 4pt gray hairline, zero permanent orange dot); click-outside & `Esc` auto-collapse; zero focus stealing.
-3. **Single-Island Dual-Mode — Music Page (`468×150pt` Locked)**
-   - Locked expanded geometry (0 pt shift on track switch), airy layout, inline scrubbable progress bar, whisper-quiet low-saturation slow-breathing 6-bar spectrum.
+3. **Single-Island Dual-Mode — Music Page (`468×162pt` Locked)**
+   - Locked layout with an 88 pt cover, local glow, inline controls, favorite action, slow six-bar spectrum and 1 Hz monotonic progress.
    - Background thumbnail downsampling + generation-guarded cross-fade artwork; 1 Hz monotonic-clock progress (unmounted on collapse/pause → 0% idle CPU).
-   - Balanced bottom-right task counter button (`≡ N`) + horizontal swipe / `←` `→` + whisper hairline pager.
+   - Fixed 26 pt music and tasks switch, horizontal swipe, arrow keys and bidirectional wheel navigation.
 4. **Single-Island Dual-Mode — Borderless Tasks Page (`468pt` Locked Width)**
    - Kernel `DispatchSource` watcher on `~/.atoll/todos.json`.
-   - Borderless Raycast/Linear rows (`needs_you` soft amber wash; hover-only subtle highlight & chevron), adaptive height up to `224pt`, velvety bottom fade mask + trackpad inertial scrolling for 5–10+ items (order frozen during hover/scroll).
-   - Contextual top-right live mini now-playing capsule (`16pt` art + title + mini spectrum) to spring back to Music in one click.
+   - Borderless Raycast/Linear rows (`needs_you` soft amber wash; hover-only subtle highlight & chevron), adaptive height up to `228pt`, velvety bottom fade mask + trackpad inertial scrolling for 5–10+ items (order frozen during hover/scroll).
+   - Monochrome task count at top right. Scroll up at the list head to return to music.
 5. **Phase 1 Exit Criteria**
    - Total RSS < 35 MB (app + media helper) over 10-minute run.
    - 20 consecutive rapid track skips in NetEase Cloud Music with 0 window jitter.

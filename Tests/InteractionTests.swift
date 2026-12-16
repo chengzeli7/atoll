@@ -7,19 +7,20 @@ import Testing
 @Test func wheelDirectionsAndMomentum() {
     var wheel = WheelGesture()
     func roll(
-        _ x: Double, _ y: Double, _ time: Double, music: Bool = true, shift: Bool = false,
+        _ x: Double, _ y: Double, _ time: Double, music: Bool = true, atTop: Bool = true,
         precise: Bool = false, began: Bool = false, momentum: Bool = false
     ) -> WheelGesture.Result {
         wheel.route(
-            dx: x, dy: y, precise: precise, shift: shift, momentum: momentum,
+            dx: x, dy: y, precise: precise, atTop: atTop, momentum: momentum,
             began: began, time: time, music: music)
     }
-    #expect(roll(0, 1, 0) == .switchPage)
-    #expect(roll(0, 1, 0.01, music: false) == .pass)
-    #expect(roll(1, 0, 0.05, music: false) == .consume)
-    #expect(roll(0, -1, 0.4, music: false, shift: true) == .switchPage)
-    #expect(roll(0, -1, 0.8) == .switchPage)
-    #expect(roll(-1, 0, 1.2, music: false) == .switchPage)
+    #expect(roll(0, 1, 0) == .pass)
+    #expect(roll(0, -1, 0.01) == .switchPage)
+    #expect(roll(0, 1, 0.05, music: false) == .consume)
+    #expect(roll(0, -1, 0.4, music: false) == .pass)
+    #expect(roll(0, 1, 0.5, music: false, atTop: false) == .pass)
+    #expect(roll(0, 1, 0.6, music: false) == .switchPage)
+    #expect(roll(-1, 0, 1.2) == .switchPage)
     #expect(roll(0, 40, 2, precise: true, began: true) == .pass)
     #expect(roll(-7, 2, 2.1, precise: true) == .consume)
     #expect(roll(-8, 1, 2.2, precise: true) == .switchPage)
@@ -69,17 +70,15 @@ import Testing
     }
     media.accept(try JSONDecoder().decode(Track.self, from: Data(#"{"title":"Track","playing":true}"#.utf8)))
     panel.expand()
-    func tap(_ title: String) throws {
-        let button = try #require(
-            panel.island.subviews.compactMap { $0 as? Control }.first { $0.toolTip == title })
-        #expect(!button.isHidden && button.isEnabled)
-        if title == "切换页面" { #expect(button.frame.width >= 72 && button.frame.height >= 22) }
-        button.performClick(nil)
-    }
-    try tap("查看任务")
+    let tabs = panel.island.pages
+    let position = CGRect(x: 20, y: 10, width: 72, height: 26)
+    #expect(tabs.frame == position)
+    #expect(panel.island.cover.frame == CGRect(x: 20, y: 53, width: 88, height: 88))
+    tabs.tasksButton.performClick(nil)
     #expect(panel.island.surface == .tasks(0))
-    try tap("返回音乐")
+    #expect(tabs.frame == position)
+    #expect(panel.island.cover.isHidden)
+    tabs.musicButton.performClick(nil)
     #expect(panel.island.surface == .music)
-    try tap("切换页面")
-    #expect(panel.island.surface == .tasks(0))
+    #expect(tabs.frame == position)
 }

@@ -58,10 +58,10 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
     }
     #expect(Surface.idle.size == CGSize(width: 184, height: 31))
     #expect(Surface.pill.size == CGSize(width: 244, height: 32))
-    #expect(Surface.tasks(0).size.height == 138)
+    #expect(Surface.tasks(0).size.height == 148)
     #expect(Surface.tasks(4).size.height == 208)
-    #expect(Surface.tasks(5).size.height == 224)
-    #expect(Surface.music.size.height == 150)
+    #expect(Surface.tasks(5).size.height == 228)
+    #expect(Surface.music.size.height == 162)
 }
 
 @Test func schemaRecovery() throws {
@@ -132,7 +132,8 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
     _ = NSApplication.shared
     let screen = try #require(NSScreen.screens.first)
     let media = Media()
-    let panel = Panel(screen: screen, media: media)
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let panel = Panel(screen: screen, media: media, preferences: Preferences(folder: folder))
     defer { panel.close() }
     media.changed = { [weak panel] in panel?.refresh() }
     #expect(!panel.canBecomeKey && !panel.canBecomeMain)
@@ -203,10 +204,28 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
     media.accept(try song("A"))
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
     while media.artwork == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(media.artwork?.image.width == 128)
-    #expect(media.artwork?.image.height == 64)
+    #expect(media.artwork?.image.width == 176)
+    #expect(media.artwork?.image.height == 88)
+    let original = try #require(media.artwork?.image)
+    for frame in [
+        #"{"title":"A","contentItemIdentifier":"new-id"}"#,
+        #"{"title":"A","artworkData":""}"#,
+        #"{"title":"A","artworkData":null}"#,
+        #"{"title":"A","artworkData":"YmFk"}"#,
+    ] {
+        media.accept(try JSONDecoder().decode(Track.self, from: Data(frame.utf8)))
+        #expect(media.artwork?.image === original)
+    }
+    try await Task.sleep(for: .milliseconds(510))
+    #expect(media.artwork?.image === original)
     media.accept(try song("B"))
+    try await Task.sleep(for: .milliseconds(540))
+    let replacement = try #require(media.artwork?.image)
+    #expect(replacement !== original)
+    media.accept(try song("Transient"))
     media.accept(try track("C"))
-    try await Task.sleep(for: .milliseconds(700))
+    try await Task.sleep(for: .milliseconds(180))
+    #expect(media.artwork?.image === replacement)
+    try await Task.sleep(for: .milliseconds(400))
     #expect(media.artwork == nil)
 }

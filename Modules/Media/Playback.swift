@@ -42,12 +42,12 @@ public struct Track: Decodable, Sendable {
         let id: Int
         let enabled: Bool?
     }
-    public let title, artist, bundleIdentifier, contentItemIdentifier: String?
+    public let title, artist, album, bundleIdentifier, contentItemIdentifier: String?
     public let playing, isLiked: Bool?
     public let artworkData: Data?
     let durationMicros, elapsedTimeMicros, playbackRate, timestampEpochMicros: Double?
     let supportedCommands: [Command]?
-    public var identity: [String?] { [bundleIdentifier, contentItemIdentifier, title, artist] }
+    public var identity: [String?] { [title, artist, album] }
     public func supports(_ id: Int) -> Bool {
         supportedCommands?.contains { $0.id == id && $0.enabled == true } ?? [0, 1, 2, 4, 5].contains(id)
     }
