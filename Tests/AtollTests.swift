@@ -53,15 +53,15 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
             let frame = mode.frame(on: screen)
             #expect(frame.midX == screen.midX)
             #expect(frame.maxY == screen.maxY)
-            if mode.expanded { #expect(frame.width == 468) }
+            if mode.expanded { #expect(frame.width == 572) }
         }
     }
     #expect(Surface.idle.size == CGSize(width: 184, height: 31))
-    #expect(Surface.pill.size == CGSize(width: 244, height: 32))
-    #expect(Surface.tasks(0).size.height == 148)
-    #expect(Surface.tasks(4).size.height == 208)
-    #expect(Surface.tasks(5).size.height == 228)
-    #expect(Surface.music.size.height == 162)
+    #expect(Surface.pill.size == CGSize(width: 236, height: 32))
+    #expect(Surface.tasks(0).size.height == 172)
+    #expect(Surface.tasks(4).size.height == 172)
+    #expect(Surface.tasks(5).size.height == 172)
+    #expect(Surface.music.size.height == 172)
 }
 
 @Test func schemaRecovery() throws {
@@ -204,8 +204,8 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
     media.accept(try song("A"))
     let deadline = ContinuousClock.now.advanced(by: .seconds(2))
     while media.artwork == nil && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
-    #expect(media.artwork?.image.width == 176)
-    #expect(media.artwork?.image.height == 88)
+    #expect(media.artwork?.image.width == 248)
+    #expect(media.artwork?.image.height == 124)
     let original = try #require(media.artwork?.image)
     for frame in [
         #"{"title":"A","contentItemIdentifier":"new-id"}"#,

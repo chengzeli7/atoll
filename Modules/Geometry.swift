@@ -9,13 +9,12 @@ public enum Surface: Equatable, Sendable {
     public var size: CGSize {
         switch self {
         case .idle: CGSize(width: 184, height: 31)
-        case .pill: CGSize(width: 244, height: 32)
-        case .music: CGSize(width: 468, height: 162)
-        case .tasks(let count): CGSize(width: 468, height: count == 0 ? 148 : CGFloat(min(228, 72 + count * 34)))
+        case .pill: CGSize(width: 236, height: 32)
+        case .music, .tasks: CGSize(width: 572, height: 172)
         }
     }
     public var ear: CGFloat { expanded ? 10 : 6 }
-    public var corner: CGFloat { expanded ? 24 : self == .pill ? 12 : 11 }
+    public var corner: CGFloat { expanded ? 30 : self == .pill ? 14 : 11 }
 
     public func frame(on screen: CGRect) -> CGRect {
         CGRect(

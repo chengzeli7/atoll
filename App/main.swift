@@ -93,8 +93,13 @@ import OSLog
         else { return }
         switch event.keyCode {
         case 53: active.collapse()
-        case 123: active.select(music: true)
-        case 124: active.select(music: false)
+        case 126: active.select(music: true)
+        case 125: active.select(music: false)
+        case 123 where active.pointerInside: media.send(5)
+        case 124 where active.pointerInside: media.send(4)
+        case 49 where active.pointerInside && !event.isARepeat:
+            media.send(media.track?.supports(2) == true ? 2 : media.track?.playing == true ? 1 : 0)
+        case 37 where event.window === active && !event.isARepeat: media.toggleFavorite()
         default: break
         }
     }

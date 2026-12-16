@@ -162,7 +162,7 @@ import AtollCore
         let result = wheel.route(
             dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas && !event.phase.isEmpty,
-            atTop: island.scroll.isHidden || island.tasks.visible.count <= 4
+            atTop: island.scroll.isHidden || island.scroll.rows.bounds.height <= island.scroll.bounds.height
                 || island.scroll.contentView.bounds.minY <= 1,
             momentum: !event.momentumPhase.isEmpty, began: event.phase.contains(.began),
             time: event.timestamp, music: island.surface == .music)
@@ -172,7 +172,7 @@ import AtollCore
             return true
         case .consume: return true
         case .pass:
-            if !island.scroll.isHidden && island.tasks.visible.count > 4 {
+            if !island.scroll.isHidden && island.scroll.rows.bounds.height > island.scroll.bounds.height {
                 let local = island.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
                 if global || event.window !== self || !island.scroll.frame.contains(local) {
                     island.scroll.scrollWheel(with: event)
@@ -205,17 +205,21 @@ import AtollCore
         let h = page.size.height
         let p = CGMutablePath()
         p.move(to: CGPoint(x: l - e, y: 0))
-        p.addQuadCurve(to: CGPoint(x: l, y: e), control: CGPoint(x: l, y: 0))
+        p.addCurve(
+            to: CGPoint(x: l, y: e), control1: CGPoint(x: l - e * 0.448, y: 0),
+            control2: CGPoint(x: l, y: e * 0.448))
         p.addLine(to: CGPoint(x: l, y: h - b))
         p.addCurve(
-            to: CGPoint(x: l + b, y: h), control1: CGPoint(x: l, y: h - b * 0.38),
-            control2: CGPoint(x: l + b * 0.38, y: h))
+            to: CGPoint(x: l + b, y: h), control1: CGPoint(x: l, y: h - b * 0.448),
+            control2: CGPoint(x: l + b * 0.448, y: h))
         p.addLine(to: CGPoint(x: r - b, y: h))
         p.addCurve(
-            to: CGPoint(x: r, y: h - b), control1: CGPoint(x: r - b * 0.38, y: h),
-            control2: CGPoint(x: r, y: h - b * 0.38))
+            to: CGPoint(x: r, y: h - b), control1: CGPoint(x: r - b * 0.448, y: h),
+            control2: CGPoint(x: r, y: h - b * 0.448))
         p.addLine(to: CGPoint(x: r, y: e))
-        p.addQuadCurve(to: CGPoint(x: r + e, y: 0), control: CGPoint(x: r, y: 0))
+        p.addCurve(
+            to: CGPoint(x: r + e, y: 0), control1: CGPoint(x: r, y: e * 0.448),
+            control2: CGPoint(x: r + e * 0.448, y: 0))
         p.closeSubpath()
         return p
     }
@@ -261,10 +265,10 @@ import AtollCore
             spring.damping = 27
             spring.fromValue = sameWidth ? start ?? Self.path(old, in: area.width) : Self.path(old, in: area.width)
             spring.toValue = silhouette.path
-            spring.duration = 0.5
+            spring.duration = 0.56
             silhouette.add(spring, forKey: "shape")
             if area != finalSize {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) { [weak self] in
                     guard let self, self.transitionID == ticket else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)

@@ -1,65 +1,92 @@
-import SwiftUI
+import AppKit
 
-@MainActor @Observable final class Selection {
-    var music = true
-}
-
-private struct SliderBackground: View {
-    let selection: Selection
-    @Namespace private var slider
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 0) {
-            forPage(true)
-            forPage(false)
-        }
-        .padding(2)
-        .background(.white.opacity(0.06), in: Capsule())
-        .animation(reduceMotion ? nil : .timingCurve(0.22, 1.04, 0.36, 1, duration: 0.28), value: selection.music)
-    }
-
-    private func forPage(_ music: Bool) -> some View {
-        Color.clear.frame(width: 34, height: 22)
-            .overlay {
-                if selection.music == music {
-                    Capsule().fill(.white.opacity(0.16)).matchedGeometryEffect(id: "selection", in: slider)
-                }
-            }
+@MainActor private final class CountBadge: Canvas {
+    var count = 0
+    var urgent = false
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func draw(_ dirtyRect: NSRect) {
+        fill(bounds, 9.5, .black)
+        let rect = bounds.insetBy(dx: 2, dy: 2)
+        fill(rect, 7.5, urgent ? amber : NSColor(white: 0.36, alpha: 1))
+        label(
+            count > 99 ? "99+" : "\(count)", rect, 10,
+            color: urgent ? NSColor(srgbRed: 0.14, green: 0.086, blue: 0, alpha: 1) : .white,
+            weight: .bold, alignment: .center, digits: true)
     }
 }
 
 @MainActor final class PageSwitch: Canvas {
-    private let selection = Selection()
     let musicButton: Control
     let tasksButton: Control
-    private let pip = CALayer()
+    private let badge = CountBadge(frame: .zero)
+    private let thumb = CALayer()
+    let meter = Spectrum()
+    private var selected: Bool?
 
     init(select: @escaping (Bool) -> Void) {
-        musicButton = Control(CGRect(x: 2, y: 2, width: 34, height: 22), "音乐", hover: 0.06) { select(true) }
-        tasksButton = Control(CGRect(x: 36, y: 2, width: 34, height: 22), "任务", hover: 0.06) { select(false) }
-        super.init(frame: CGRect(x: 20, y: 10, width: 72, height: 26))
+        musicButton = Control(CGRect(x: 11, y: 46, width: 36, height: 36), "音乐", hover: 0.06) { select(true) }
+        tasksButton = Control(CGRect(x: 11, y: 88, width: 36, height: 36), "任务", hover: 0.06) { select(false) }
+        super.init(frame: CGRect(x: 514, y: 0, width: 58, height: 172))
         wantsLayer = true
-        let background = NSHostingView(rootView: SliderBackground(selection: selection))
-        background.frame = bounds
-        addSubview(background)
-        addSubview(musicButton)
-        addSubview(tasksButton)
-        pip.frame = CGRect(x: 59, y: 5, width: 4.5, height: 4.5)
-        pip.cornerRadius = 2.25
-        pip.backgroundColor = NSColor(srgbRed: 0.96, green: 0.62, blue: 0.04, alpha: 1).cgColor
-        layer?.addSublayer(pip)
+        thumb.frame = musicButton.frame
+        thumb.backgroundColor = ink(0.1).cgColor
+        thumb.cornerRadius = 11
+        layer?.addSublayer(thumb)
+        for button in [musicButton, tasksButton] {
+            button.layer?.cornerRadius = 11
+            addSubview(button)
+        }
+        layer?.addSublayer(meter)
+        addSubview(badge)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    func show(music: Bool, available: Bool, urgent: Bool) {
-        selection.music = music
+    override func draw(_ dirtyRect: NSRect) {
+        fill(CGRect(x: 0, y: 26, width: 0.5, height: 120), 0, ink(0.1))
+    }
+
+    func hide() {
+        selected = nil
+        meter.stop()
+        isHidden = true
+    }
+
+    func show(music: Bool, available: Bool, playing: Bool, color: CGColor, urgent: Int, count: Int) {
+        isHidden = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if music != selected {
+            let destination = music ? musicButton.frame : tasksButton.frame
+            if selected != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let move = CABasicAnimation(keyPath: "position.y")
+                move.fromValue = thumb.presentation()?.position.y ?? thumb.position.y
+                move.toValue = destination.midY
+                move.duration = 0.56
+                move.timingFunction = CAMediaTimingFunction(controlPoints: 0.34, 1.22, 0.44, 1)
+                thumb.add(move, forKey: "switch")
+            }
+            thumb.frame = destination
+            selected = music
+        }
         musicButton.isEnabled = available
-        musicButton.icon("music.note", size: 12, color: ink(music ? 1 : 0.44))
-        tasksButton.icon("text.alignleft", size: 12, color: ink(music ? 0.44 : 1))
+        if !music && available {
+            musicButton.image = nil
+            meter.show(at: CGPoint(x: 29, y: 64), playing: playing, color: color, mini: true)
+        } else {
+            meter.stop()
+            musicButton.icon("music.note", size: 15, color: ink(music ? 1 : 0.38))
+        }
+        tasksButton.icon("text.alignleft", size: 14, color: ink(music ? 0.38 : 1))
         musicButton.setAccessibilitySelected(music)
         tasksButton.setAccessibilitySelected(!music)
-        pip.isHidden = !music || !urgent
+        badge.isHidden = !music || count == 0
+        badge.urgent = urgent > 0
+        badge.count = urgent > 0 ? urgent : count
+        let width: CGFloat = badge.count < 10 ? 19 : badge.count < 100 ? 25 : 31
+        badge.frame = CGRect(x: 48 - width, y: 88, width: width, height: 19)
+        badge.needsDisplay = true
+        tasksButton.setAccessibilityLabel("任务，共 \(count) 项，\(urgent) 待拍板")
     }
 }

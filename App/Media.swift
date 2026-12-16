@@ -13,21 +13,13 @@ struct Artwork: Sendable {
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: 176,
+                kCGImageSourceThumbnailMaxPixelSize: 248,
             ] as CFDictionary
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
-            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
-            let sample = CGContext(
-                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-            let pixel = sample.data?.assumingMemoryBound(to: UInt8.self)
+            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
         else { return nil }
         image = thumbnail
-        sample.interpolationQuality = .high
-        sample.draw(thumbnail, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        func channel(_ index: Int) -> CGFloat { 0.32 + CGFloat(pixel[index]) / 400 }
-        color = CGColor(red: channel(0), green: channel(1), blue: channel(2), alpha: 1)
+        color = SpectrumColor.accent(thumbnail)
     }
 }
 
@@ -43,9 +35,10 @@ struct Artwork: Sendable {
     private var retries = 0
     private let commands = DispatchQueue(label: "atoll.controls")
     var changed: () -> Void = {}
-    let favorites = Favorites()
+    let favorites: Favorites
 
-    init() {
+    init(favorites: Favorites = Favorites()) {
+        self.favorites = favorites
         favorites.changed = { [weak self] in self?.changed() }
     }
 

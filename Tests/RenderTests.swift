@@ -7,19 +7,38 @@ import Testing
 // Render only our own views. This never reads a display or requests screen recording.
 @MainActor @Test func renderSurfaces() async throws {
     _ = NSApplication.shared
-    let media = Media()
+    let media = Media(favorites: Favorites(trusted: { false }))
     let panel = Panel(screen: try #require(NSScreen.screens.first), media: media)
     defer { panel.close() }
     let directory = ProcessInfo.processInfo.environment["ATOLL_RENDER_DIR"]
     let view = panel.island
-    let track = try JSONDecoder().decode(
-        Track.self,
-        from: Data(
-            """
-            {"bundleIdentifier":"com.netease.163music","title":"难念的经","artist":"周华健","playing":true,"durationMicros":288624041,
-             "elapsedTimeMicros":175099020,"playbackRate":1}
-            """.utf8))
-    media.accept(track)
+    func loadCover(light: Bool) async throws {
+        var payload: [String: Any] = [
+            "bundleIdentifier": "com.netease.163music", "playing": true,
+            "title": light ? "孔雀" : "难念的经", "artist": light ? "象乐队" : "周华健",
+            "durationMicros": light ? 242_000_000 : 288_000_000,
+            "elapsedTimeMicros": light ? 45_000_000 : 96_000_000,
+            "playbackRate": 0, "isLiked": !light,
+        ]
+        if let folder = ProcessInfo.processInfo.environment["ATOLL_FIXTURES"] {
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(light ? "light.svg" : "dark.svg")
+            let art = try #require(NSImage(contentsOf: url))
+            let tiff = try #require(art.tiffRepresentation)
+            let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+            payload["artworkData"] = png.base64EncodedString()
+        }
+        let track = try JSONDecoder().decode(Track.self, from: JSONSerialization.data(withJSONObject: payload))
+        let previous = media.artwork?.image
+        media.accept(track)
+        if payload["artworkData"] != nil {
+            let limit = ContinuousClock.now.advanced(by: .seconds(2))
+            while media.artwork?.image === previous && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            #expect(media.artwork != nil)
+        }
+    }
+    try await loadCover(light: false)
     let tasks = try #require(
         TodoFile.decode(
             Data(
@@ -32,14 +51,15 @@ import Testing
                   {"id":"5","title":"检查耳机切换","bucket":"waiting","status":"待验证"}]}
                 """.utf8)))
     view.tasks.replace(tasks)
-    for (name, page) in [("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5))] {
+    for (name, page) in [("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5)), ("light", .music)] {
+        if name == "light" { try await loadCover(light: true) }
         view.frame = CGRect(origin: .zero, size: page.size)
         view.refresh(page)
         view.layoutSubtreeIfNeeded()
         #expect(view.frame.size == page.size)
         #expect(view.scrubber.isHidden == (page != .music))
         if let directory {
-            try await Task.sleep(for: .milliseconds(360))
+            try await Task.sleep(for: .milliseconds(700))
             view.layoutSubtreeIfNeeded()
             let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
             view.cacheDisplay(in: view.bounds, to: rep)

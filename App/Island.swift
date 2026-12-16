@@ -1,19 +1,25 @@
 import AppKit
 import AtollCore
 
+@MainActor private final class Viewport: Canvas {
+    var render: () -> Void = {}
+    override func draw(_ dirtyRect: NSRect) { render() }
+}
+
 @MainActor final class Island: Canvas {
     let media: Media
     let scrubber: Scrubber
     let scroll = TaskScroll(frame: .zero)
     let cover = CALayer()
-    private let glow = CALayer()
+    private let viewport = Viewport(frame: .zero)
+    private var priorLiked = false
     private(set) lazy var pages = PageSwitch { [weak self] music in self?.switchPage(music) }
     let wave = Spectrum()
     var switchPage: (Bool) -> Void = { _ in }
     var open: () -> Void = {}
     var repairAccess: () -> Void = {}
     private lazy var accessButton: Control = {
-        let button = Control(CGRect(x: 331, y: 10, width: 117, height: 26), "设置辅助功能", rest: 0.08) { [weak self] in
+        let button = Control(CGRect(x: 168, y: 50, width: 120, height: 22), "设置辅助功能", rest: 0.08) { [weak self] in
             self?.repairAccess()
         }
         button.imagePosition = .noImage
@@ -30,18 +36,18 @@ import AtollCore
     private var urgent: Int { tasks.visible.filter { $0.bucket == .needsYou }.count }
     private var playing: Bool { media.track?.playing == true }
 
-    private lazy var heart = Control(CGRect(x: 418, y: 113, width: 30, height: 30), "喜欢") { [weak self] in
+    private lazy var heart = Control(CGRect(x: 478, y: 19, width: 34, height: 34), "喜欢") { [weak self] in
         self?.media.toggleFavorite()
     }
-    private lazy var previous = Control(CGRect(x: 218, y: 113, width: 30, height: 30), "上一首") { [weak self] in
+    private lazy var previous = Control(CGRect(x: 254, y: 108, width: 38, height: 38), "上一首") { [weak self] in
         self?.media.send(5)
     }
-    private lazy var play = Control(CGRect(x: 270, y: 113, width: 34, height: 30), "播放", rest: 0, hover: 0.11) {
+    private lazy var play = Control(CGRect(x: 318, y: 106, width: 42, height: 42), "播放", rest: 1, hover: 1) {
         [weak self] in
         guard let self else { return }
         self.media.send(self.media.track?.supports(2) == true ? 2 : self.playing ? 1 : 0)
     }
-    private lazy var next = Control(CGRect(x: 326, y: 113, width: 30, height: 30), "下一首") { [weak self] in
+    private lazy var next = Control(CGRect(x: 386, y: 108, width: 38, height: 38), "下一首") { [weak self] in
         self?.media.send(4)
     }
     init(_ media: Media) {
@@ -55,27 +61,25 @@ import AtollCore
         cover.masksToBounds = true
         cover.borderColor = ink(0.14).cgColor
         cover.borderWidth = 0.5
-        addSubview(scrubber)
-        addSubview(scroll)
-        glow.frame = CGRect(x: 24, y: 57, width: 80, height: 80)
-        glow.cornerRadius = 15
-        glow.shadowRadius = 13
-        glow.shadowOffset = .zero
-        glow.shadowPath = CGPath(roundedRect: glow.bounds, cornerWidth: 15, cornerHeight: 15, transform: nil)
-        layer?.addSublayer(glow)
-        layer?.addSublayer(cover)
-        layer?.addSublayer(wave)
+        viewport.wantsLayer = true
+        viewport.layer?.masksToBounds = true
+        viewport.render = { [weak self] in self?.drawContent() }
+        addSubview(viewport)
+        viewport.addSubview(scrubber)
+        viewport.addSubview(scroll)
+        viewport.layer?.addSublayer(cover)
+        viewport.layer?.addSublayer(wave)
     }
     private var mounted = false
     private func mountControls() {
         mounted = true
         addSubview(pages)
-        addSubview(accessButton)
+        viewport.addSubview(accessButton)
         for view in [heart, previous, play, next] {
-            addSubview(view)
+            viewport.addSubview(view)
         }
-        previous.icon("backward.end.fill", color: ink(0.8))
-        next.icon("forward.end.fill", color: ink(0.8))
+        previous.icon("backward.fill", size: 13, color: ink(0.92))
+        next.icon("forward.fill", size: 13, color: ink(0.92))
     }
     required init?(coder: NSCoder) { nil }
     override func mouseDown(with event: NSEvent) { if !surface.expanded { open() } }
@@ -93,14 +97,19 @@ import AtollCore
 
     private func updateControls(_ page: Surface, music: Bool) {
         for view in [heart, previous, play, next] { view.isHidden = !music }
-        play.icon(playing ? "pause.fill" : "play.fill", size: 16)
+        play.icon(playing ? "pause.fill" : "play.fill", size: 13, color: .black)
         play.toolTip = playing ? "暂停" : "播放"
         play.setAccessibilityLabel(play.toolTip)
         play.isEnabled = media.track?.supports(2) == true || media.track?.supports(playing ? 1 : 0) == true
         previous.isEnabled = media.track?.supports(5) == true
         next.isEnabled = media.track?.supports(4) == true
-        pages.isHidden = !page.expanded
-        if page.expanded { pages.show(music: music, available: media.track != nil, urgent: urgent > 0) }
+        if page.expanded {
+            pages.show(
+                music: music, available: media.track != nil, playing: playing, color: accent,
+                urgent: urgent, count: tasks.visible.count)
+        } else {
+            pages.hide()
+        }
         let supported =
             media.track?.bundleIdentifier == NetEaseMenu.bundleID
             || media.track?.bundleIdentifier == "com.apple.Music" || media.track?.supports(106) == true
@@ -110,90 +119,146 @@ import AtollCore
         let liked = media.favorites.liked ?? media.track?.isLiked ?? false
         heart.toolTip = media.favorites.message ?? (liked ? "取消喜欢" : "喜欢歌曲")
         heart.setAccessibilityLabel(heart.toolTip)
-        heart.icon(liked ? "heart.fill" : "heart", size: 14, color: liked ? .systemPink : ink(0.68))
+        heart.icon(
+            liked ? "heart.fill" : "heart", size: 17,
+            color: liked ? NSColor(srgbRed: 0.95, green: 0.27, blue: 0.37, alpha: 1) : ink(0.5))
+        if liked && !priorLiked && !heart.isHidden && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let pop = CAKeyframeAnimation(keyPath: "transform.scale")
+            pop.values = [0.7, 1.22, 1]
+            pop.keyTimes = [0, 0.45, 1]
+            pop.duration = 0.46
+            heart.layer?.add(pop, forKey: "favorite")
+        }
+        priorLiked = liked
     }
+
+    private var accent: CGColor { media.artwork?.color ?? SpectrumColor.normalized(hue: 196) }
+    private var titleWidth: CGFloat {
+        let title = media.track?.title ?? ""
+        return min(
+            277,
+            ceil(
+                (title as NSString).size(withAttributes: [
+                    .font: NSFont.systemFont(ofSize: 18, weight: .semibold)
+                ]).width))
+    }
+    private var titleY: CGFloat { max(25, min(34, safeTop)) }
 
     func refresh(_ page: Surface) {
         let music = page == .music
         let list = page.expanded && !music
-        let changedPage = page.expanded && (surface.expanded != page.expanded || (surface == .music) != music)
+        let switchPages = page.expanded && surface.expanded && (surface == .music) != music
+        let enteringList = list && (switchPages || !surface.expanded)
         surface = page
         if page.expanded && !mounted { mountControls() }
         if mounted { updateControls(page, music: music) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        viewport.frame = CGRect(x: 0, y: 0, width: page.expanded ? 514 : bounds.width, height: bounds.height)
+        if switchPages && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let slide = CATransition()
+            slide.type = .push
+            slide.subtype = music ? .fromBottom : .fromTop
+            slide.duration = 0.62
+            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            viewport.layer?.add(slide, forKey: "page")
+        } else if !page.expanded {
+            viewport.layer?.removeAnimation(forKey: "page")
+        }
         scrubber.isHidden = !music
         scrubber.refresh(active: music)
         scroll.isHidden = !list || tasks.visible.isEmpty
+        if scroll.isHidden { scroll.rows.stopActivity() }
         if !scroll.isHidden {
             scroll.rows.needsDisplay = true
-            scroll.frame = CGRect(x: 22, y: 48, width: 424, height: bounds.height - 64)
+            scroll.frame = CGRect(x: 18, y: 48, width: 490, height: 124)
             if scroll.rows.items != tasks.visible { scroll.rows.items = tasks.visible }
+            if enteringList {
+                scroll.contentView.scroll(to: .zero)
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
             scroll.updateFade()
         }
         let visible = music || page == .pill
         cover.isHidden = !visible
-        wave.isHidden = !visible
-        glow.isHidden = !music || media.artwork == nil
         if visible {
-            let side: CGFloat = music ? 88 : 19
-            let origin = music ? CGPoint(x: 20, y: 53) : CGPoint(x: hardwareWidth > 0 ? 6 : 13, y: 6.5)
-            cover.transform = CATransform3DIdentity
-            cover.frame = CGRect(origin: origin, size: CGSize(width: side, height: side))
-            cover.cornerRadius = music ? 15 : 5
-            cover.opacity = playing ? 1 : 0.78
-            glow.shadowColor = media.artwork?.color
-            glow.shadowOpacity = playing ? 0.32 : 0.10
+            let side: CGFloat = music ? 124 : 19
+            let origin = music ? CGPoint(x: 24, y: 24) : CGPoint(x: hardwareWidth > 0 ? 4 : 9, y: 6.5)
+            cover.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            cover.position = CGPoint(x: origin.x + side / 2, y: origin.y + side / 2)
+            cover.cornerRadius = music ? 16 : 5.5
+            let scale: CGFloat = music && !playing ? 0.92 : 1
+            cover.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
             let image = media.artwork?.image
             if (cover.contents as AnyObject?) !== image {
-                let fade = CATransition()
-                fade.duration = 0.24
-                cover.add(fade, forKey: "art")
+                if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    let fade = CATransition()
+                    fade.duration = 0.52
+                    fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                    cover.add(fade, forKey: "art")
+                }
                 cover.contents = image
             }
-            let center = music ? CGPoint(x: 439, y: 64) : CGPoint(x: 222, y: 16)
-            wave.show(at: center, playing: playing, color: media.artwork?.color ?? ink(0.8).cgColor, mini: false)
+            let center = music ? CGPoint(x: 168 + titleWidth + 16, y: titleY + 12) : CGPoint(x: 218, y: 16)
+            wave.show(at: center, playing: playing, color: accent, mini: false)
         } else {
-            wave.sublayers?.forEach { $0.removeAllAnimations() }
+            wave.stop()
         }
-        if changedPage && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let entry = CABasicAnimation(keyPath: "opacity")
-            entry.fromValue = 0.25
-            entry.toValue = 1
-            entry.duration = 0.26
-            (music ? scrubber.layer : scroll.layer)?.add(entry, forKey: "entry")
-        }
-        needsDisplay = true
+        viewport.needsDisplay = true
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    private var source: String {
+        switch media.track?.bundleIdentifier {
+        case NetEaseMenu.bundleID: "网易云音乐"
+        case "com.apple.Music": "Apple Music"
+        case "com.spotify.client": "Spotify"
+        default: ""
+        }
+    }
+
+    private func drawContent() {
         let title = media.track?.title ?? ""
         switch surface {
         case .idle: return
         case .pill:
-            let start: CGFloat = hardwareWidth > 0 ? 29 : 40
-            let end = hardwareWidth > 0 ? 120 - hardwareWidth / 2 : 202
+            let start: CGFloat = hardwareWidth > 0 ? 27 : 36
+            let end = hardwareWidth > 0 ? 116 - hardwareWidth / 2 : 200
             if end - start >= 12 {
                 label(
-                    title, CGRect(x: start, y: 0, width: end - start, height: 32), 12, color: ink(0.9),
+                    title, CGRect(x: start, y: 0, width: end - start, height: 32), 12, color: ink(0.86),
                     weight: .medium)
             }
         case .music:
-            label(title, CGRect(x: 126, y: 52, width: 294, height: 20), 15, weight: .semibold)
-            label(media.track?.artist ?? "", CGRect(x: 126, y: 72, width: 322, height: 16), 12.5, color: ink(0.58))
+            label(title, CGRect(x: 168, y: titleY, width: titleWidth + 1, height: 24), 18, weight: .semibold)
+            if !media.favorites.needsAccess {
+                let artist = media.track?.artist ?? ""
+                let width = min(
+                    300,
+                    ceil((artist as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width))
+                label(artist, CGRect(x: 168, y: titleY + 25, width: width, height: 18), 13, color: ink(0.50))
+                if !source.isEmpty && width < 238 {
+                    label(
+                        (artist.isEmpty ? "" : " · ") + source,
+                        CGRect(x: 168 + width, y: titleY + 25, width: 342 - width, height: 18), 13,
+                        color: ink(0.30))
+                }
+            }
         case .tasks(let count):
-            let summary = count == 0 ? "全部安静" : "\(urgent) 待拍 · \(count) 项"
+            label("Agent 任务", CGRect(x: 26, y: 20, width: 130, height: 22), 13, weight: .semibold)
+            let total = " · 共 \(count) 项"
+            let width = ceil(
+                (total as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11)]).width)
             label(
-                summary, CGRect(x: 322, y: 10, width: 126, height: 26), 11,
-                color: ink(0.48), alignment: .right, digits: true)
+                "\(urgent) 待拍板", CGRect(x: 396 - width, y: 20, width: 100, height: 22), 11,
+                color: urgent > 0 ? amber : ink(0.42), alignment: .right)
+            label(
+                total, CGRect(x: 496 - width, y: 20, width: width, height: 22), 11, color: ink(0.42),
+                alignment: .right)
             if count == 0 {
                 label(
-                    "此刻全部安静", CGRect(x: 0, y: 68, width: 468, height: 20), 12.5,
-                    color: ink(0.76), weight: .medium, alignment: .center)
-                label(
-                    "无待拍板与在途任务", CGRect(x: 0, y: 91, width: 468, height: 17), 11,
-                    color: ink(0.42), alignment: .center)
+                    "此刻全部安静", CGRect(x: 0, y: 80, width: 514, height: 20), 13, color: ink(0.76),
+                    weight: .medium, alignment: .center)
             }
         }
         if !cover.isHidden && media.artwork == nil {

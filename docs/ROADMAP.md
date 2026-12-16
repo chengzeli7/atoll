@@ -12,19 +12,19 @@
    - Swift 6 / macOS 27 SwiftPM package + CLI `.app` bundler & `codesign` script (`swift build` / `swift test` / `open Atoll.app`).
    - Multi-display borderless `NSPanel` with top-center anchors and crisp concave top ears (`6pt` collapsed / `10pt` expanded).
    - Pure empty obsidian default notch when idle (zero 4pt gray hairline, zero permanent orange dot); click-outside & `Esc` auto-collapse; zero focus stealing.
-3. **Single-Island Dual-Mode — Music Page (`468×162pt` Locked)**
-   - Locked layout with an 88 pt cover, local glow, inline controls, favorite action, slow six-bar spectrum and 1 Hz monotonic progress.
+3. **Single-Island Dual-Mode — Music Page (`572×172pt` Locked)**
+   - Locked layout with a 124 pt cover on black, inline controls, favorite action, slow four-bar spectrum and 1 Hz monotonic progress.
    - Background thumbnail downsampling + generation-guarded cross-fade artwork; 1 Hz monotonic-clock progress (unmounted on collapse/pause → 0% idle CPU).
-   - Fixed 26 pt music and tasks switch, horizontal swipe, arrow keys and bidirectional wheel navigation.
-4. **Single-Island Dual-Mode — Borderless Tasks Page (`468pt` Locked Width)**
+   - Fixed right-side music and tasks rail, horizontal swipe, arrow keys and bidirectional wheel navigation.
+4. **Single-Island Dual-Mode — Borderless Tasks Page (`572pt` Locked Width)**
    - Kernel `DispatchSource` watcher on `~/.atoll/todos.json`.
-   - Borderless Raycast/Linear rows (`needs_you` soft amber wash; hover-only subtle highlight & chevron), adaptive height up to `228pt`, velvety bottom fade mask + trackpad inertial scrolling for 5–10+ items (order frozen during hover/scroll).
+   - Borderless Raycast/Linear rows with amber decision indicators, hover-only highlights, a fixed 172 pt height, velvety bottom fade mask + trackpad inertial scrolling for 5–10+ items (order frozen during hover/scroll).
    - Monochrome task count at top right. Scroll up at the list head to return to music.
 5. **Phase 1 Exit Criteria**
    - Total RSS < 35 MB (app + media helper) over 10-minute run.
    - 20 consecutive rapid track skips in NetEase Cloud Music with 0 window jitter.
    - Progress seconds stay synced within ±1 s while expanded and stop ticking when collapsed/paused.
-   - Fluid 500ms height morph between Music ↔ Tasks with locked `468pt` width and instant click-outside collapse.
+   - Vertical page transitions with a locked 572 × 172 pt frame and instant click-outside collapse.
 
 ---
 
