@@ -37,9 +37,11 @@ The build script acquires the local heavy-task guard itself. The first build dow
 
 Hover at the top center to expand. Move out for 320 ms to collapse, or click outside immediately. Click the right rail icons or swipe horizontally to switch pages. Scroll down from music to open tasks. After reaching the top of the list, pause and scroll up again to return to music. Global keyboard shortcuts are passive events subject to macOS accessibility permissions. The foreground app can also receive those keys.
 
-Right-click the island to quit or toggle playback visibility while collapsed. Atoll defaults to showing playback and atomically saves the setting as `showPlaybackWhenCollapsed` in `~/.atoll/config.json`. Other configuration keys are preserved.
+Use the gear at the bottom of the rail for playback visibility, automatic pause and Accessibility status. The context menu shares the same visibility setting. Wheel gestures switch between music and tasks or leave settings. Atoll defaults to showing playback and atomically saves the setting as `showPlaybackWhenCollapsed` in `~/.atoll/config.json`. Automatic pause defaults to on and is stored as `pauseNetEaseForExternalMedia`. Other configuration keys are preserved.
 
-The NetEase heart presses the running player's favorite menu item in the background. An untrusted build shows a settings button inside the island. The same action is in the context menu. It reveals the running app in Finder and opens Accessibility settings. After migrating from an ad hoc build, remove the stale Atoll entry if necessary and drag the selected app into the list. Click the heart again to retry. Apple Music uses AppleScript and may request Automation permission. Other players need to advertise a favorite command.
+When another player starts, NetEase keeps the first slot. The second slot shows the system media source, which may identify the browser instead of the website. With automatic pause and Accessibility enabled, Atoll presses only the NetEase Pause menu item. Use the play control in the first slot to pause the active second source and resume NetEase. Closing a video does not resume music. Other transport commands are disabled on inactive sessions.
+
+The NetEase heart presses the running player's favorite menu item in the background and checks the result after 200 ms. The open music page refreshes the state every 1.75 seconds. An untrusted build shows a settings button inside the island. The same action is in the context menu. It reveals the running app in Finder and opens Accessibility settings. After migrating from an ad hoc build, remove the stale Atoll entry if necessary and drag the selected app into the list. Click the heart again to retry. Apple Music uses AppleScript and may request Automation permission. Other players need to advertise a favorite command.
 
 Run `Scripts/seed-demo-todos.sh` to add eight local examples only when the file is absent. The explicit `--force` flag replaces it. Phase 1 opens HTTP(S) links and app deep links on click. Shell actions, MCP, the standalone CLI and widgets are outside this build.
 
@@ -53,6 +55,7 @@ ATOLL_LIVE_BUNDLE="$PWD/build/Atoll.app" ~/.local/bin/ze-heavy-guard -- swift te
 
 ```text
 atoll/
+├── Assets/               # AppIcon.svg, rasterized locally with AppKit
 ├── App/                  # Window shell, multi-display geometry, lifecycle
 ├── Modules/
 │   ├── Media/            # Media event decoding and monotonic playback clock

@@ -8,6 +8,16 @@ struct WheelGesture {
     private var lockedUntil = -Double.infinity
     private var startedAtTop = false
 
+    static func exitSettings(delta: CGFloat, momentum: Bool, available: Bool) -> Bool? {
+        guard !momentum, delta != 0 else { return nil }
+        return delta > 0 && available
+    }
+
+    mutating func lock(after time: Double) {
+        lockedUntil = time + 0.52
+        distance = 0
+    }
+
     mutating func route(
         dx: Double, dy: Double, precise: Bool, atTop: Bool, momentum: Bool,
         began: Bool, time: Double, music: Bool
@@ -31,14 +41,13 @@ struct WheelGesture {
         guard music ? delta < 0 : delta > 0 else { return .consume }
         distance += abs(delta)
         guard distance >= (precise ? 24 : 0.01) else { return .consume }
-        lockedUntil = time + 0.52
-        distance = 0
+        lock(after: time)
         return .switchPage
     }
 }
 
 @MainActor final class ExitGrace {
-    private var pending: Task<Void, Never>?
+    private(set) var pending: Task<Void, Never>?
 
     func cancel() {
         pending?.cancel()
@@ -50,8 +59,10 @@ struct WheelGesture {
         collapse: @escaping @MainActor () -> Void
     ) {
         guard pending == nil else { return }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(320))
         pending = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard !Task.isCancelled else { return }
             self?.pending = nil
             if !inside() && !held() { collapse() }
         }

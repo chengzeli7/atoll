@@ -9,11 +9,39 @@ import AtollCore
 @MainActor final class Island: Canvas {
     let media: Media
     let scrubber: Scrubber
-    let scroll = TaskScroll(frame: .zero)
+    private let preferences: Preferences
+    private var mountedScroll: TaskScroll?
+    var scroll: TaskScroll {
+        if let mountedScroll { return mountedScroll }
+        let view = TaskScroll(frame: .zero)
+        view.isHidden = true
+        view.hold = { [weak self] in self?.hold($0) }
+        view.rows.clicked = { [weak self] in self?.clicked($0) }
+        viewport.addSubview(view)
+        mountedScroll = view
+        return view
+    }
+    func resetScroll() { mountedScroll?.reset() }
+    var hold: (Bool) -> Void = { _ in }
+    var clicked: (Todo) -> Void = { _ in }
+    var openSettings: () -> Void = {}
+    var accessStatus: () -> Bool = { AXIsProcessTrusted() }
+    private var options: Settings?
+    var settings: Settings {
+        if let options { return options }
+        let page = Settings(preferences, check: accessStatus) { [weak self] in self?.repairAccess() }
+        viewport.addSubview(page)
+        options = page
+        return page
+    }
+    private var strip: SourceStrip?
+
     let cover = CALayer()
     private let viewport = Viewport(frame: .zero)
     private var priorLiked = false
-    private(set) lazy var pages = PageSwitch { [weak self] music in self?.switchPage(music) }
+    private(set) lazy var pages = PageSwitch(settings: { [weak self] in self?.openSettings() }) {
+        [weak self] music in self?.switchPage(music)
+    }
     let wave = Spectrum()
     var switchPage: (Bool) -> Void = { _ in }
     var open: () -> Void = {}
@@ -45,12 +73,13 @@ import AtollCore
     private lazy var play = Control(CGRect(x: 318, y: 106, width: 42, height: 42), "播放", rest: 1, hover: 1) {
         [weak self] in
         guard let self else { return }
-        self.media.send(self.media.track?.supports(2) == true ? 2 : self.playing ? 1 : 0)
+        self.media.togglePlayback()
     }
     private lazy var next = Control(CGRect(x: 386, y: 108, width: 38, height: 38), "下一首") { [weak self] in
         self?.media.send(4)
     }
-    init(_ media: Media) {
+    init(_ media: Media, preferences: Preferences) {
+        self.preferences = preferences
         self.media = media
         scrubber = Scrubber(media)
         super.init(frame: .zero)
@@ -66,7 +95,6 @@ import AtollCore
         viewport.render = { [weak self] in self?.drawContent() }
         addSubview(viewport)
         viewport.addSubview(scrubber)
-        viewport.addSubview(scroll)
         viewport.layer?.addSublayer(cover)
         viewport.layer?.addSublayer(wave)
     }
@@ -100,12 +128,16 @@ import AtollCore
         play.icon(playing ? "pause.fill" : "play.fill", size: 13, color: .black)
         play.toolTip = playing ? "暂停" : "播放"
         play.setAccessibilityLabel(play.toolTip)
-        play.isEnabled = media.track?.supports(2) == true || media.track?.supports(playing ? 1 : 0) == true
-        previous.isEnabled = media.track?.supports(5) == true
-        next.isEnabled = media.track?.supports(4) == true
+        play.isEnabled =
+            media.needsTargetedTransport
+            || (media.canSend
+                && (media.track?.supports(playing ? 1 : 0) == true || media.track?.supports(2) == true))
+        previous.isEnabled = media.canSend && media.track?.supports(5) == true
+        next.isEnabled = media.canSend && media.track?.supports(4) == true
         if page.expanded {
             pages.show(
-                music: music, available: media.track != nil, playing: playing, color: accent,
+                music: music, settings: page == .settings, available: media.track != nil, playing: playing,
+                color: accent,
                 urgent: urgent, count: tasks.visible.count)
         } else {
             pages.hide()
@@ -146,8 +178,10 @@ import AtollCore
 
     func refresh(_ page: Surface) {
         let music = page == .music
-        let list = page.expanded && !music
-        let switchPages = page.expanded && surface.expanded && (surface == .music) != music
+        let list = page.expanded && !music && page != .settings
+        let switchPages =
+            page.expanded && surface.expanded
+            && ((surface == .music) != music || (surface == .settings) != (page == .settings))
         let enteringList = list && (switchPages || !surface.expanded)
         surface = page
         if page.expanded && !mounted { mountControls() }
@@ -168,9 +202,24 @@ import AtollCore
         }
         scrubber.isHidden = !music
         scrubber.refresh(active: music)
-        scroll.isHidden = !list || tasks.visible.isEmpty
-        if scroll.isHidden { scroll.rows.stopActivity() }
-        if !scroll.isHidden {
+        if page == .settings { settings.show(true) } else { options?.show(false) }
+        if music && media.slots.dual && !media.favorites.needsAccess {
+            if strip == nil {
+                let bar = SourceStrip(media: media)
+                viewport.addSubview(bar)
+                strip = bar
+            }
+            strip?.frame.origin.y = min(57, titleY + 26)
+            strip?.isHidden = false
+            strip?.refresh()
+        } else {
+            strip?.isHidden = true
+        }
+        if !list || tasks.visible.isEmpty {
+            mountedScroll?.isHidden = true
+            mountedScroll?.rows.stopActivity()
+        } else {
+            scroll.isHidden = false
             scroll.rows.needsDisplay = true
             scroll.frame = CGRect(x: 18, y: 48, width: 490, height: 124)
             if scroll.rows.items != tasks.visible { scroll.rows.items = tasks.visible }
@@ -220,7 +269,7 @@ import AtollCore
     private func drawContent() {
         let title = media.track?.title ?? ""
         switch surface {
-        case .idle: return
+        case .idle, .settings: return
         case .pill:
             let start: CGFloat = hardwareWidth > 0 ? 27 : 36
             let end = hardwareWidth > 0 ? 116 - hardwareWidth / 2 : 200
@@ -231,7 +280,7 @@ import AtollCore
             }
         case .music:
             label(title, CGRect(x: 168, y: titleY, width: titleWidth + 1, height: 24), 18, weight: .semibold)
-            if !media.favorites.needsAccess {
+            if !media.favorites.needsAccess && !media.slots.dual {
                 let artist = media.track?.artist ?? ""
                 let width = min(
                     300,

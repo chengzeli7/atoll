@@ -3,12 +3,16 @@ import Foundation
 @MainActor final class Preferences {
     private let file: URL
     private let key = "showPlaybackWhenCollapsed"
+    private let pauseKey = "pauseNetEaseForExternalMedia"
+    private(set) var autoPause = true
     private(set) var showPlayback = true
     var changed: () -> Void = {}
 
     init(folder: URL) {
         file = folder.appendingPathComponent("config.json")
-        showPlayback = (try? read()[key] as? Bool) ?? true
+        let config = try? read()
+        showPlayback = config?[key] as? Bool ?? true
+        autoPause = config?[pauseKey] as? Bool ?? true
     }
 
     private func read() throws -> [String: Any] {
@@ -18,14 +22,17 @@ import Foundation
         return object
     }
 
-    func toggle() throws {
+    func toggle() throws { try save(key, !showPlayback) }
+    func toggleAutoPause() throws { try save(pauseKey, !autoPause) }
+    private func save(_ field: String, _ value: Bool) throws {
         var config = try read()
-        config[key] = !showPlayback
+        config[field] = value
         let bytes = try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys])
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try bytes.write(to: file, options: .atomic)
-        showPlayback.toggle()
+        showPlayback = config[key] as? Bool ?? true
+        autoPause = config[pauseKey] as? Bool ?? true
         changed()
     }
 }

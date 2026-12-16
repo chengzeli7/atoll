@@ -3,7 +3,7 @@ import AtollCore
 import OSLog
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
-    let media = Media()
+    let media = Media(controlling: true)
     private let preferences = Preferences(
         folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll"))
     private var panels: [Panel] = []
@@ -15,7 +15,18 @@ import OSLog
     func applicationDidFinishLaunching(_ notification: Notification) {
         Logger(subsystem: "app.atoll.island", category: "startup").notice(
             "Accessibility trusted: \(AXIsProcessTrusted(), privacy: .public)")
-        preferences.changed = { [weak self] in self?.panels.forEach { $0.refresh() } }
+        media.autoPause = preferences.autoPause
+        preferences.changed = { [weak self] in
+            guard let self else { return }
+            self.media.autoPause = self.preferences.autoPause
+            self.panels.forEach { $0.refresh() }
+        }
+        for name in [
+            NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+        ] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(applicationChanged(_:)), name: name, object: nil)
+        }
         media.changed = { [weak self] in self?.panels.forEach { $0.refresh() } }
         rebuild()
         NotificationCenter.default.addObserver(
@@ -28,6 +39,17 @@ import OSLog
             }
         } catch { NSLog("Todo directory unavailable: %@", error.localizedDescription) }
         media.start()
+    }
+
+    @objc private func applicationChanged(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+            app.bundleIdentifier == NetEaseMenu.bundleID
+        else { return }
+        if note.name == NSWorkspace.didTerminateApplicationNotification {
+            media.quitPrimary()
+        } else {
+            media.refreshPrimary()
+        }
     }
 
     private func updateMonitors() {
@@ -98,7 +120,7 @@ import OSLog
         case 123 where active.pointerInside: media.send(5)
         case 124 where active.pointerInside: media.send(4)
         case 49 where active.pointerInside && !event.isARepeat:
-            media.send(media.track?.supports(2) == true ? 2 : media.track?.playing == true ? 1 : 0)
+            media.togglePlayback()
         case 37 where event.window === active && !event.isARepeat: media.toggleFavorite()
         default: break
         }

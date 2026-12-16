@@ -59,6 +59,14 @@
 
 ---
 
+### Source arbitration and settings
+
+The system stream owns the active transport. A targeted NetEase snapshot at source changes and on expansion restores the first slot even when a browser owns the stream. A separate thumbnail cache per slot releases the original image bytes after decoding. Each slot retains its own playback anchor.
+
+Only the exact enabled Pause menu item in the running NetEase process can receive an automatic pause. Explicit resume checks for the Play item and verifies the temporary session before sending a pause command. It removes the temporary slot before pressing Play. The adapter sends commands globally, so a system session change between verification and delivery remains a race. Closing or pausing a temporary session never schedules a resume.
+
+The gear opens a fixed-size settings page. Its permission check stops on exit. The favorite refresh runs every 1.75 seconds only on the expanded music page. The two persisted switches share one configuration store with the context menu.
+
 ## 5. Kernel File Watcher & Pure CLI Build Pipeline (`Modules/Tasks/`, `Scripts/`)
 
 - Watch `~/.atoll/` using `DispatchSource.makeFileSystemObjectSource` (directory-level `write`/`rename` tracking so atomic `tmp → rename` writes from external agents never detach the watcher).

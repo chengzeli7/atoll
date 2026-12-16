@@ -44,7 +44,15 @@ public struct Track: Decodable, Sendable {
     }
     public let title, artist, album, bundleIdentifier, contentItemIdentifier: String?
     public let playing, isLiked: Bool?
-    public let artworkData: Data?
+    public let parentApplicationBundleIdentifier: String?
+    public let processIdentifier: Int?
+    public private(set) var artworkData: Data?
+
+    var metadata: Track {
+        var copy = self
+        copy.artworkData = nil
+        return copy
+    }
     let durationMicros, elapsedTimeMicros, playbackRate, timestampEpochMicros: Double?
     let supportedCommands: [Command]?
     public var identity: [String?] { [title, artist, album] }

@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 public enum Surface: Equatable, Sendable {
-    case idle, pill, music
+    case idle, pill, music, settings
     case tasks(Int)
 
     public var expanded: Bool { self != .idle && self != .pill }
@@ -10,7 +10,7 @@ public enum Surface: Equatable, Sendable {
         switch self {
         case .idle: CGSize(width: 184, height: 31)
         case .pill: CGSize(width: 236, height: 32)
-        case .music, .tasks: CGSize(width: 572, height: 172)
+        case .music, .tasks, .settings: CGSize(width: 572, height: 172)
         }
     }
     public var ear: CGFloat { expanded ? 10 : 6 }

@@ -28,8 +28,8 @@ cp Scripts/Info.plist "$bundle/"
 cp "$src/bin/mediaremote-adapter.pl" "$bundle/Resources/"
 cp "$src/LICENSE" "$bundle/Resources/MediaRemoteAdapter-LICENSE"
 cp LICENSE "$bundle/Resources/Atoll-LICENSE"
-swift Scripts/Icon.swift "$stage/Atoll.iconset"
-iconutil -c icns "$stage/Atoll.iconset" -o "$bundle/Resources/Atoll.icns"
+swift Scripts/Icon.swift "$stage/AppIcon.iconset"
+iconutil -c icns "$stage/AppIcon.iconset" -o "$bundle/Resources/AppIcon.icns"
 xcrun clang -dynamiclib -O2 -arch arm64 -mmacosx-version-min=27.0 -fobjc-arc \
   -install_name '@rpath/MediaRemoteAdapter.framework/Versions/A/MediaRemoteAdapter' \
   -I"$src/include" -I"$src/src" "$src"/src/{adapter,private,utility}/*.m Scripts/ParentExit.m \

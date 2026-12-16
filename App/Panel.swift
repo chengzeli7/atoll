@@ -28,7 +28,7 @@ import AtollCore
     ) {
         self.preferences = preferences
         display = screen.frame
-        island = Island(media)
+        island = Island(media, preferences: preferences)
         super.init(
             contentRect: Surface.idle.frame(on: display), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
@@ -56,13 +56,14 @@ import AtollCore
             self?.expand()
         }
         island.leave = { [weak self] in self?.pointerLeft() }
+        island.openSettings = { [weak self] in self?.showSettings() }
         island.switchPage = { [weak self] in self?.select(music: $0) }
-        island.scroll.hold = { [weak self] held in
+        island.hold = { [weak self] held in
             guard let self, self.island.tasks.frozen != held else { return }
             self.island.tasks.frozen = held
             if !held { self.refresh() }
         }
-        island.scroll.rows.clicked = { [weak self] item in
+        island.clicked = { [weak self] item in
             guard let self, self.island.tasks.current(item), let url = item.action?.destination else { return }
             if NSWorkspace.shared.open(url) { self.collapse() }
         }
@@ -93,18 +94,25 @@ import AtollCore
         guard !expanded, !swallowHover else { return }
         wheel = WheelGesture()
         willOpen()
-        island.media.favorites.refresh(island.media.track, force: true)
+        if island.media.slots.active?.app != NetEaseMenu.bundleID { island.media.refreshPrimary() }
         island.tasks.frozen = false
-        let music = island.media.track?.playing == true && lastPageMusic
+        let music = island.media.slots.anyPlaying && lastPageMusic
         render(music ? .music : .tasks(island.tasks.visible.count))
         visibilityChanged()
+    }
+
+    func showSettings() {
+        guard expanded else { return }
+        wheel = WheelGesture()
+        render(.settings)
+        island.resetScroll()
     }
 
     func select(music: Bool) {
         guard expanded, !music || island.media.track != nil else { return }
         lastPageMusic = music
         render(music ? .music : .tasks(island.tasks.visible.count))
-        if music { island.scroll.reset() }
+        if music { island.resetScroll() }
     }
 
     func collapse() {
@@ -114,7 +122,7 @@ import AtollCore
         swallowHover = small.frame(on: display).contains(NSEvent.mouseLocation)
         render(small)
         visibilityChanged()
-        island.scroll.reset()
+        island.resetScroll()
     }
 
     @objc private func showAccessibility() {
@@ -132,6 +140,10 @@ import AtollCore
 
     func refresh() {
         displayItem.state = preferences.showPlayback ? .on : .off
+        if island.surface == .settings {
+            render(.settings)
+            return
+        }
         if expanded {
             render(
                 island.surface == .music && island.media.track != nil ? .music : .tasks(island.tasks.visible.count)
@@ -159,6 +171,19 @@ import AtollCore
 
     func routeScroll(_ event: NSEvent, global: Bool) -> Bool {
         guard expanded, pointerInside, !island.scrubber.dragging else { return false }
+        if island.surface == .settings {
+            let delta =
+                abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+                ? event.scrollingDeltaX : event.scrollingDeltaY
+            if let music = WheelGesture.exitSettings(
+                delta: delta, momentum: !event.momentumPhase.isEmpty,
+                available: island.media.track != nil)
+            {
+                select(music: music)
+                wheel.lock(after: event.timestamp)
+            }
+            return true
+        }
         let result = wheel.route(
             dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas && !event.phase.isEmpty,
@@ -239,6 +264,9 @@ import AtollCore
     private func render(_ page: Surface) {
         let old = target ?? page
         target = page
+        if (old == .music) != (page == .music) {
+            island.media.favorites.setVisible(page == .music)
+        }
         guard old.size != page.size || island.frame.isEmpty else {
             island.refresh(page)
             return

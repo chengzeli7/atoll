@@ -12,6 +12,8 @@ import Testing
     defer { panel.close() }
     let directory = ProcessInfo.processInfo.environment["ATOLL_RENDER_DIR"]
     let view = panel.island
+    var authorized = false
+    view.accessStatus = { authorized }
     func loadCover(light: Bool) async throws {
         var payload: [String: Any] = [
             "bundleIdentifier": "com.netease.163music", "playing": true,
@@ -51,8 +53,28 @@ import Testing
                   {"id":"5","title":"检查耳机切换","bucket":"waiting","status":"待验证"}]}
                 """.utf8)))
     view.tasks.replace(tasks)
-    for (name, page) in [("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5)), ("light", .music)] {
+    for (name, page) in [
+        ("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5)), ("light", .music), ("dual", .music),
+        ("video", .music), ("settings", .settings), ("authorized", .settings),
+    ] {
+        if name == "authorized" { authorized = true }
         if name == "light" { try await loadCover(light: true) }
+        if name == "dual" {
+            media.accept(
+                try JSONDecoder().decode(
+                    Track.self,
+                    from: Data(
+                        #"{"title":"孔雀","artist":"象乐队","bundleIdentifier":"com.netease.163music","playing":false,"elapsedTimeMicros":45000000,"durationMicros":242000000}"#
+                            .utf8)))
+            media.accept(
+                try JSONDecoder().decode(
+                    Track.self,
+                    from: Data(
+                        #"{"title":"X · 城市漫游","bundleIdentifier":"com.google.Chrome","playing":true,"elapsedTimeMicros":8000000,"durationMicros":52000000}"#
+                            .utf8)))
+            #expect(media.slots.dual && media.track?.isNetEase == true)
+        }
+        if name == "video" { media.select(.temporary) }
         view.frame = CGRect(origin: .zero, size: page.size)
         view.refresh(page)
         view.layoutSubtreeIfNeeded()

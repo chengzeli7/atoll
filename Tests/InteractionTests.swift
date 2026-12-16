@@ -56,17 +56,19 @@ import Testing
     #expect(count == 0)
     pressed = true
     leave()
-    try await Task.sleep(for: .milliseconds(390))
+    await grace.pending?.value
     #expect(count == 0)
     pressed = false
     inside = true
     leave()
-    try await Task.sleep(for: .milliseconds(390))
+    await grace.pending?.value
     #expect(count == 0)
     inside = false
+    let exit = ContinuousClock.now
     leave()
-    try await Task.sleep(for: .milliseconds(390))
+    await grace.pending?.value
     #expect(count == 1)
+    #expect(exit.duration(to: .now) >= .milliseconds(320))
 }
 
 @MainActor @Test func contextControls() throws {

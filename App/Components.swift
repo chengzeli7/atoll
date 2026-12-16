@@ -168,7 +168,8 @@ let amber = NSColor(srgbRed: 245 / 255, green: 179 / 255, blue: 61 / 255, alpha:
         needsDisplay = true
     }
     override func mouseDown(with event: NSEvent) {
-        guard media.track?.supports(24) == true, railBounds.contains(convert(event.locationInWindow, from: nil))
+        guard media.canSend, media.track?.supports(24) == true,
+            railBounds.contains(convert(event.locationInWindow, from: nil))
         else { return }
         identity = media.track?.identity
         mouseDragged(with: event)
@@ -198,7 +199,7 @@ let amber = NSColor(srgbRed: 245 / 255, green: 179 / 255, blue: 61 / 255, alpha:
         label(
             "−" + time(total - elapsed), CGRect(x: bounds.width - 42, y: 0, width: 42, height: 16), 11,
             color: ink(0.42), alignment: .right, digits: true)
-        let hot = (hovering || dragging) && media.track?.supports(24) == true
+        let hot = (hovering || dragging) && media.canSend && media.track?.supports(24) == true
         var rail = railBounds.insetBy(dx: 0, dy: hot ? 5 : 6)
         fill(rail, rail.height / 2, ink(0.14))
         rail.size.width *= total > 0 ? elapsed / total : 0
