@@ -2,17 +2,17 @@
 
 A whisper-quiet, zero-jitter Dynamic Island and universal AI agent command surface for macOS 27.
 
-Atoll sits at the top edge of both built-in notch displays and external monitors—pairing a rock-solid, real-time media player with an open, agent-agnostic live task protocol and a zero-recompile custom workspace.
+Atoll sits at the top edge of both built-in notch displays and external monitors—pairing an airy, zero-jitter media player with an open, agent-agnostic live task surface inside a single liquid-black Dynamic Island.
 
 ## Why Atoll
 
-Existing macOS notch utilities carry years of legacy compatibility layers, unused file shelves, dynamic layout animations that jitter on track switches, and polling loops that burn memory and CPU. Atoll starts clean for **macOS 27+** with Swift 6, SwiftUI, and AppKit:
+Existing macOS notch utilities carry years of legacy compatibility layers, unused file shelves, dynamic layout animations that jitter on track switches, and polling loops that burn memory and CPU. Atoll starts clean for **macOS 27+** with Swift 6, SwiftUI, and AppKit (built purely via SwiftPM CLI—no Xcode GUI required):
 
-- **Zero-Jitter Media Control** — Fixed expanded window geometry, background artwork downsampling, and monotonic-clock 1 Hz progress interpolation that stops immediately when paused or collapsed. Built for NetEase Cloud Music, Apple Music, Spotify, and any system media player via `mediaremote-adapter`.
-- **External Display First** — First-class borderless `NSPanel` anchored at the top center of external displays. Collapses into a subtle 4pt translucent hairline when completely idle instead of a dead black bar.
-- **Single-Page Minimal Home** — No bloated file shelf or empty calendar filler. Left 55%: real-time media control; right 45%: a monochrome 3-row live pulse fed by your agents.
-- **Universal Agent Todo Protocol (`~/.atoll/`)** — Works with any AI agent on any Mac (Claude Code, Codex, Cursor, OpenClaw, Z3 Code, Antigravity). Install Atoll, copy one setup block to your agent, and it configures itself via MCP, CLI, or plain JSON files.
-- **Zero-Recompile Custom Studio** — Slide from the minimal home view into your personal workspace. Drop declarative JSON specs into `~/.atoll/widgets/` to hot-load native SwiftUI cards (metrics, progress bars, countdowns, status lists, quick action buttons) without opening Xcode.
+- **Single-Island Dual-Mode (468pt Locked Width)** — Never crams media and tasks into a crowded split card, and never adds clunky bottom tab bars. Expanded width stays locked at `468pt` while height smoothly morphs between a spacious **Music** card (`468×150`) and a borderless **Tasks** list (`468×adaptive`, capped with inertial fade-scroll). Switch effortlessly via the contextual corner capsule (live mini now-playing pill on Tasks / task counter opposite the heart on Music), two-finger horizontal trackpad swipe, or `←`/`→`.
+- **Authentic Hardware Notch Silhouette** — Both built-in and external displays always preserve a pure-black MacBook Pro notch profile with crisp concave top ears (`6pt` collapsed / `10pt` expanded). When idle, it stays a clean empty obsidian notch—no gray hairline strip and no permanent orange privacy-like dot. Clicking anywhere outside the island (or pressing `Esc`) collapses it smoothly.
+- **Zero-Jitter Media Control** — Fixed expanded frame geometry, background artwork downsampling, whisper-quiet low-saturation slow-breathing 6-bar spectrum, and monotonic-clock 1 Hz progress interpolation that stops immediately when paused or collapsed. Built for NetEase Cloud Music, Apple Music, Spotify, and any system media player via `mediaremote-adapter`.
+- **Universal Agent Todo Protocol (`~/.atoll/`)** — Works with any AI agent on any Mac (Claude Code, Codex, Cursor, OpenClaw, Z3 Code, Antigravity). Install Atoll, share the open protocol schema with your agent, and it updates `~/.atoll/todos.json` directly via CLI, MCP, or atomic JSON writes.
+- **Extensible Later (Phase 3)** — Custom declarative widgets (`~/.atoll/widgets/*.json`) remain supported in the open protocol for future expansion once the core Dynamic Island reaches daily-driver perfection.
 
 ## Performance Budget
 
@@ -30,9 +30,9 @@ atoll/
 ├── App/                  # Window shell, multi-display geometry, lifecycle
 ├── Modules/
 │   ├── Media/            # mediaremote-adapter bridge, artwork cache, 1 Hz clock
-│   ├── Pulse/            # Top-3 agent pulse & DispatchSource file watcher
-│   └── Studio/           # Full todo view & declarative native widget engine
-├── AgentBridge/          # Standalone MCP server & `atoll` CLI
+│   └── Tasks/            # Borderless agent task list & DispatchSource file watcher
+├── AgentBridge/          # Standalone MCP server & `atoll` CLI (Phase 2)
+├── Scripts/              # Pure CLI build, .app bundle assembly & local codesign
 └── docs/
     ├── ARCHITECTURE.md   # Technical architecture & performance redlines
     ├── PROTOCOL.md       # Open ~/.atoll/ schema for all AI agents

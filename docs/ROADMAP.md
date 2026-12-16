@@ -8,21 +8,23 @@
 1. **NetEase Cloud Music Media Probe**
    - Verify `mediaremote-adapter` output fields and transport controls with NetEase Cloud Music on macOS 27.2.
    - Confirm exact behavior for `elapsedTime`, `timestamp`, `playbackRate`, artwork bytes, and rapid track skipping.
-2. **Swift 6 / macOS 27 Project & Window Shell**
-   - Multi-display borderless `NSPanel` with top-center anchors for both built-in notch and external displays.
-   - Idle 4pt translucent hairline on external displays; smooth hover expand/collapse; zero focus stealing.
-3. **Zero-Jitter Media Player**
-   - Locked expanded frame geometry (0 pt shift on track switch).
-   - Background thumbnail downsampling + generation-guarded cross-fade artwork.
-   - 1 Hz monotonic-clock progress bar (unmounted on collapse/pause → 0% idle CPU).
-4. **Right-Hand Monochrome Agent Pulse (v1)**
+2. **SwiftPM Pure-CLI Project & Window Shell (Zero Xcode GUI)**
+   - Swift 6 / macOS 27 SwiftPM package + CLI `.app` bundler & `codesign` script (`swift build` / `swift test` / `open Atoll.app`).
+   - Multi-display borderless `NSPanel` with top-center anchors and crisp concave top ears (`6pt` collapsed / `10pt` expanded).
+   - Pure empty obsidian default notch when idle (zero 4pt gray hairline, zero permanent orange dot); click-outside & `Esc` auto-collapse; zero focus stealing.
+3. **Single-Island Dual-Mode — Music Page (`468×150pt` Locked)**
+   - Locked expanded geometry (0 pt shift on track switch), airy layout, inline scrubbable progress bar, whisper-quiet low-saturation slow-breathing 6-bar spectrum.
+   - Background thumbnail downsampling + generation-guarded cross-fade artwork; 1 Hz monotonic-clock progress (unmounted on collapse/pause → 0% idle CPU).
+   - Balanced bottom-right task counter button (`≡ N`) + horizontal swipe / `←` `→` + whisper hairline pager.
+4. **Single-Island Dual-Mode — Borderless Tasks Page (`468pt` Locked Width)**
    - Kernel `DispatchSource` watcher on `~/.atoll/todos.json`.
-   - Top-3 monochrome pulse list (`needs_you` → `working` → `waiting`), click-to-open action, `All quiet` empty state.
-   - Pill-state urgent nudge animation (3 s expand → amber dot).
+   - Borderless Raycast/Linear rows (`needs_you` soft amber wash; hover-only subtle highlight & chevron), adaptive height up to `224pt`, velvety bottom fade mask + trackpad inertial scrolling for 5–10+ items (order frozen during hover/scroll).
+   - Contextual top-right live mini now-playing capsule (`16pt` art + title + mini spectrum) to spring back to Music in one click.
 5. **Phase 1 Exit Criteria**
    - Total RSS < 35 MB (app + media helper) over 10-minute run.
    - 20 consecutive rapid track skips in NetEase Cloud Music with 0 window jitter.
    - Progress seconds stay synced within ±1 s while expanded and stop ticking when collapsed/paused.
+   - Fluid 500ms height morph between Music ↔ Tasks with locked `468pt` width and instant click-outside collapse.
 
 ---
 
@@ -38,12 +40,11 @@
 
 ---
 
-## Phase 3 — Custom Studio (Zero-Recompile Extensible Workspace)
+## Phase 3 — Future Extensibility (Deferred Until Core Island Is Perfected)
 
-**Goal**: Let the user or any agent add arbitrary native widgets and manage the full todo list without opening Xcode.
+**Goal**: Only after Phase 1 & 2 feel effortless as a daily driver, optionally add lightweight extensible surfaces without bloating the core Dynamic Island.
 
-### Milestones
-1. Smooth horizontal transition from Home View to **Custom Studio** (top-right icon + `⌘⇧A` global shortcut).
-2. Full agent todo manager inside Studio (bucket filter, quick add, complete/undo, jump to source).
-3. Declarative widget engine hot-loading `~/.atoll/widgets/*.json` (`metric`, `progress`, `status_list`, `countdown`, `action_bar`, `text`) with per-widget error isolation and explicit `shell` command trust prompts.
-4. Built-in widget presets gallery (system memory pressure, model quotas, PR CI status, focus timer).
+### Candidate Milestones
+1. Optional declarative native widget cards hot-loaded from `~/.atoll/widgets/*.json` (kept strictly outside the core Music/Tasks experience).
+2. Audio output quick-switcher via CoreAudio inside the Music card.
+3. Built-in widget presets (system memory pressure, model quotas, PR CI status) on demand.

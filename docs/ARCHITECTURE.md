@@ -18,14 +18,12 @@
   - `collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]`
   - `isOpaque = false`, `backgroundColor = .clear`, `hasShadow = false` (crisp shadow rendered inside the shape layer only when expanded)
 
-### Display Topology
+### Display Topology & Collapsed States
 - Observe `NSApplication.didChangeScreenParametersNotification` to recalculate top-center anchors when plugging/unplugging external monitors.
-- **Built-in notch display**: flush with the physical notch silhouette when collapsed.
-- **External non-notch display**:
-  - **Playing media**: compact pill (16pt artwork left + live waveform right; waveform freezes on pause).
-  - **Active tasks, no media**: minimal monochrome count pill (`◐ 2`).
-  - **Completely idle**: collapses to a **4pt translucent hairline** centered at the top edge so hover entry stays effortless without leaving a heavy black block.
-- **Urgent alert nudge**: when a high-priority item enters `needs_you`, briefly expands the pill horizontally for 3 seconds with a short label, then collapses back leaving an amber status dot.
+- **Hardware notch geometry**: Pure obsidian `#000000` shape with authentic subtle concave top fillets (`6pt` collapsed → `10pt` expanded) and continuous bottom corners (`11–12pt` collapsed → `24pt` expanded).
+- **Collapsed · Default Idle (no media)**: Always preserves the clean, empty pure-black MacBook Pro notch silhouette (`~184×31pt`)—never a gray 4pt hairline strip and never a permanent orange status dot that resembles macOS microphone/camera privacy indicators.
+- **Collapsed · Playing Media**: Compact pill (`~244×32pt`) with `19pt` rounded artwork + single-line track title on the left, and a whisper-quiet 6-bar low-saturation slow-breathing spectrum (`1.5pt` hairline bars, `1.24–1.76s` organic sway, palette derived from artwork) on the right. Freezes cleanly when paused.
+- **Click-outside / Escape auto-collapse**: Global mouse-down monitor outside the panel bounds + `Esc` key immediately collapse the expanded island back to its collapsed notch state—zero internal "Close" or "Collapse" chrome buttons.
 
 ---
 
@@ -50,31 +48,32 @@
 
 ---
 
-## 4. Home Surface Layout (Single-Page Minimal)
+## 4. Expanded Surface: Single-Island Dual-Mode (`468pt` Locked Width)
 
-Expanded home view keeps a strict 55 / 45 horizontal split with **no vertical divider line** and baseline-aligned visual rhythm:
+Rather than cramming a media player and task list into a crowded split card—or adding a clunky bottom tab bar—Atoll uses a **Single-Island Dual-Mode** layout where width stays strictly locked at **`468pt`** and height smoothly morphs with gentle damping (`~500ms`, minimal overshoot):
 
-- **Left 55% (Color Anchor — Media)**:
-  - Rounded artwork thumbnail + subtle ambient tint
-  - Title & artist (fixed 2-line budget)
-  - Real-time 1 Hz scrubbable progress bar + `SF Mono` tabular timestamps
-  - Minimal transport controls (previous, play/pause, next; optional like/repeat if player supports it)
-- **Right 45% (Monochrome Anchor — Live Agent Pulse)**:
-  - Pure monochrome typography (`SF Pro` + `SF Mono` tabular digits), zero icons, single colored status dot per row (`amber` = needs decision, `blue` = running, `gray` = waiting/upcoming).
-  - Strictly **top 3 items** sorted by priority (`needs_you` → `working` → `waiting`/upcoming due time).
-  - Clicking a row executes its bound action (deep link to Z3 Code thread, open URL/log, or mark complete).
-  - Empty state: a single muted line (`All quiet`), never an empty bordered box.
-- **Subtle Studio Entry**: a quiet icon in the top-right corner (and global hotkey `⌘⇧A`) transitions horizontally into the **Custom Studio** page when full todo triage or custom widgets are needed.
+- **Mode 1 · Music (`468×150pt` locked)**:
+  - Generous Apple Live Activity negative space with subtle radial ambient cover glow.
+  - Top row: `56×56pt` artwork (no noisy corner source badges) + track title/artist + whisper-quiet slow-breathing 6-bar spectrum.
+  - Inline scrubber row: tabular elapsed time — hover-thickening progress track with thumb — remaining time on one crisp line.
+  - Transport row: subtle heart toggle on left, centered Previous / Play·Pause / Next, and a balanced translucent **Tasks counter button** (`≡ N`, muted amber numeral only when urgent) on the right.
+- **Mode 2 · Tasks (`468pt × adaptive`, capped at `224pt`)**:
+  - Header: left `Agent 任务` + muted summary (`N 待拍 · M 项`); right **contextual live mini now-playing capsule** (`16pt` artwork + track title + mini spectrum) that springs straight back to Music in one click (hidden when no media is playing).
+  - **Borderless Linear / Raycast rows (`32pt` height)**: zero nested card borders and zero permanent chevrons. Only `needs_you` rows receive a soft warm-amber wash; all other rows illuminate softly only on hover (chevron fades in on hover).
+  - **Scalable list (5–10+ items)**: `0–4` items size cleanly without scrollbars; `5+` items cap height at `224pt` with a velvety pure-black bottom fade mask and smooth trackpad inertial scrolling (list order freezes while hovering/scrolling to prevent misclicks).
+- **Effortless Mode Switching**:
+  - Contextual corner capsule/button (top-right live mini-player on Tasks, bottom-right task counter on Music)
+  - Two-finger horizontal trackpad swipe inside the island or `←` / `→` arrow keys
+  - Ultra-fine 2.5pt iOS-style hairline pager dashes tucked at the bottom edge (zero text chrome)
+  - Smart open default: if no music is playing, expanding opens **Tasks** directly; while playing, restores the last active mode.
 
 ---
 
-## 5. Kernel File Watcher & Custom Studio (`Modules/Pulse/`, `Modules/Studio/`)
+## 5. Kernel File Watcher & Pure CLI Build Pipeline (`Modules/Tasks/`, `Scripts/`)
 
-- Watch `~/.atoll/` using `DispatchSource.makeFileSystemObjectSource` (with directory-level `write`/`rename` tracking so atomic `tmp → rename` writes from external agents never detach the watcher).
-- Decode `todos.json` and `widgets/*.json` on a background serial queue using `Codable` with strict schema validation and graceful per-widget error isolation (one malformed JSON never crashes or blanks the panel).
-- **Custom Studio** renders:
-  1. Full agent todo list (filterable by bucket, quick add, mark done with atomic write-back).
-  2. Declarative native SwiftUI widgets loaded live from `~/.atoll/widgets/*.json` (see [PROTOCOL.md](PROTOCOL.md)).
+- Watch `~/.atoll/` using `DispatchSource.makeFileSystemObjectSource` (directory-level `write`/`rename` tracking so atomic `tmp → rename` writes from external agents never detach the watcher).
+- Decode `todos.json` on a background serial queue using `Codable` with strict schema validation and per-item resilience (malformed JSON never crashes or blanks the panel).
+- **Zero-Xcode-GUI Build**: Built as a native SwiftPM executable package (`Package.swift` + `swift build` / `swift test`), assembled into `Atoll.app` (`Info.plist`, app icon, bundled `mediaremote-adapter`) and ad-hoc signed via `codesign` purely from the CLI.
 
 ---
 
@@ -83,5 +82,5 @@ Expanded home view keeps a strict 55 / 45 horizontal split with **no vertical di
 Before shipping Phase 1 to replace `boring.notch`:
 1. NetEase Cloud Music real-device verification on macOS 27.2: 1 Hz second-by-second progress matches player within ±1 s; 20 consecutive rapid track skips produce 0 pt window frame movement.
 2. Activity Monitor / `ps` measurement over 10 minutes idle & 10 minutes playback: total RSS < 35 MB, collapsed/paused CPU ~0%.
-3. Multi-display test: hot-plugging external display updates anchor cleanly; idle hairline appears on external monitor and expands smoothly on hover.
-4. Atomic file update test: editing `~/.atoll/todos.json` externally updates the right-hand pulse within < 100 ms with zero polling.
+3. Multi-display & interaction test: hot-plugging external display updates anchor cleanly; click-outside & `Esc` collapse reliably; empty default notch preserves authentic hardware silhouette; switching Music ↔ Tasks keeps width locked at `468pt` with smooth height damping; 8+ tasks scroll smoothly with bottom fade mask and hover-frozen ordering.
+4. Atomic file update test: editing `~/.atoll/todos.json` externally updates the Tasks view within < 100 ms with zero polling.
