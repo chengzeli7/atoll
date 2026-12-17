@@ -77,6 +77,8 @@ open build/Atoll.app
 - **Expand / Collapse** — Hover the top-center notch to expand; move out for 180 ms to collapse, or click outside / press `Esc` to dismiss immediately.
 - **Navigation** — Use the fixed vertical right rail to switch between **Music**, **Tasks**, and **Settings**, or swipe horizontally / scroll between Music and Tasks. Clicking the gear icon again returns to your previous page, and collapsing the island always exits Settings.
 - **Settings (`~/.atoll/config.json`)** — Toggle collapsed playback visibility (`showPlaybackWhenCollapsed`, default `true`), automatic NetEase pause on external media (`pauseNetEaseForExternalMedia`, default `true`), and inspect macOS Accessibility trust status.
+- **Machine Status (Settings → 本机)** — CPU, memory used / total, kernel memory pressure with the same free percentage `memory_pressure` prints (below 25% turns amber), swap, boot volume space, battery, thermal state, uptime and the three apps with the largest memory footprint. It samples every 2 s only while this section is on screen and stops the moment you leave it.
+- **Memory Alerts** — A kernel memory pressure dispatch source (no polling) raises a quiet bell when the kernel reports pressure while free memory is below 25%, and a 2.5 s capsule when pressure turns critical or free memory falls below 10%; at most once per 15 minutes, withdrawn when pressure returns to normal. Opening either jumps to the status section. Toggle with the switch on that section (`memoryPressureAlerts`, default `true`).
 - **Background Favorites** — Clicking the heart toggles NetEase favorites via its menu item in the background (requires Accessibility permission; Apple Music uses AppleScript Automation).
 
 ---
@@ -141,6 +143,7 @@ atoll/
 ├── Modules/
 │   ├── Alerts/           # Ephemeral alert protocol, TTL filtering & atomic store
 │   ├── Media/            # Media event decoding, source coordination & monotonic playback clock
+│   ├── System/           # Machine status probes, formatting & memory alert policy
 │   ├── Tasks/            # Todo protocol, ordering & DispatchSource file watcher
 │   └── Geometry.swift    # Notch silhouette & locked frame math
 ├── Tests/                # Unit, rendering, interaction, alert & opt-in live media checks

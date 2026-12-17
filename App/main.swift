@@ -15,6 +15,8 @@ import OSLog
     private let alertFile = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".atoll").appendingPathComponent(AlertFile.name)
     private let alertWriter = DispatchQueue(label: "atoll.alerts", qos: .utility)
+    private var pressureSource: DispatchSourceMemoryPressure?
+    private var memoryPolicy = MemoryAlertPolicy()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Logger(subsystem: "app.atoll.island", category: "startup").notice(
@@ -23,6 +25,7 @@ import OSLog
         preferences.changed = { [weak self] in
             guard let self else { return }
             self.media.autoPause = self.preferences.autoPause
+            self.watchMemory()
             self.panels.forEach { $0.refresh() }
         }
         for name in [
@@ -48,6 +51,47 @@ import OSLog
                 })
         } catch { NSLog("Todo directory unavailable: %@", error.localizedDescription) }
         media.start()
+        watchMemory()
+    }
+
+    /// Kernel memory pressure events drive alerts; nothing polls while the island is idle.
+    private func watchMemory() {
+        guard preferences.memoryAlerts else {
+            pressureSource?.cancel()
+            pressureSource = nil
+            if inbox.retract(source: MemoryAlert.source) { publishAlerts() }
+            return
+        }
+        guard pressureSource == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let event = self.pressureSource?.data else { return }
+                self.memoryChanged(
+                    event.contains(.critical) ? .critical : event.contains(.warning) ? .warning : .normal)
+            }
+        }
+        source.resume()
+        pressureSource = source
+    }
+
+    private func memoryChanged(_ pressure: MemoryPressure) {
+        let free = SystemProbe.freePercent()
+        let decision = memoryPolicy.decide(pressure, freePercent: free)
+        Logger(subsystem: "app.atoll.island", category: "memory").notice(
+            "Pressure \(pressure.text, privacy: .public) free \(free ?? -1, privacy: .public)%")
+        switch decision {
+        case .none: return
+        case .retract:
+            guard inbox.retract(source: MemoryAlert.source) else { return }
+        case .quiet, .interrupt:
+            guard
+                let alert = MemoryAlert.make(
+                    decision, freePercent: free, top: SystemProbe.topProcesses(limit: 1).first)
+            else { return }
+            inbox.post(alert)
+        }
+        publishAlerts()
     }
 
     @objc private func applicationChanged(_ note: Notification) {
@@ -218,6 +262,7 @@ import OSLog
     func applicationWillTerminate(_ notification: Notification) {
         monitors.forEach { NSEvent.removeMonitor($0) }
         deadline?.invalidate()
+        pressureSource?.cancel()
         media.stop()
         watcher = nil
     }

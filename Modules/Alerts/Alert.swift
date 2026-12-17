@@ -129,6 +129,10 @@ public struct AlertInbox: Sendable {
     public private(set) var unread: [Alert] = []
     public private(set) var pending: [Alert] = []
     private var consumed = Set<String>()
+    /// Quiet alerts read from the file, newest first.
+    private var filed: [Alert] = []
+    /// Alerts Atoll raises itself. They never touch the file, so a reload must not drop them.
+    private var local: [Alert] = []
 
     public init() {}
 
@@ -149,15 +153,54 @@ public struct AlertInbox: Sendable {
             }
         }
         let order = Dictionary(quiet.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
-        unread = quiet.sorted {
+        filed = quiet.sorted {
             let a = $0.createdAt ?? .distantPast
             let b = $1.createdAt ?? .distantPast
             return a != b ? a > b : order[$0.id, default: 0] > order[$1.id, default: 0]
         }
         let queued = Set(pending.map(\.id))
-        pending = pending.filter { item in loud.contains { $0.id == item.id } }
+        let ownIDs = Set(local.map(\.id))
+        pending = pending.filter { item in ownIDs.contains(item.id) || loud.contains { $0.id == item.id } }
             + loud.filter { !queued.contains($0.id) }
+        merge()
         return stale
+    }
+
+    /// Adds an alert raised inside Atoll. A newer alert from the same source replaces the older one.
+    public mutating func post(_ alert: Alert) {
+        retract(source: alert.source)
+        local.append(alert)
+        if alert.priority == .interrupt {
+            pending.append(alert)
+        } else {
+            merge()
+        }
+    }
+
+    /// Withdraws in-app alerts of one source that have not been shown or opened yet.
+    @discardableResult
+    public mutating func retract(source: String) -> Bool {
+        let ids = Set(local.filter { $0.source == source }.map(\.id))
+        guard !ids.isEmpty else { return false }
+        local.removeAll { ids.contains($0.id) }
+        let before = unread.count + pending.count
+        pending.removeAll { ids.contains($0.id) }
+        merge()
+        return unread.count + pending.count != before
+    }
+
+    private mutating func merge() {
+        let own = local.filter { $0.priority == .quiet && !consumed.contains($0.id) }
+        guard !own.isEmpty else {
+            unread = filed
+            return
+        }
+        // Stable merge by date; in-app alerts win ties because they were just raised.
+        unread = (own + filed).enumerated().sorted {
+            let a = $0.element.createdAt ?? .distantPast
+            let b = $1.element.createdAt ?? .distantPast
+            return a != b ? a > b : $0.offset < $1.offset
+        }.map(\.element)
     }
 
     /// Takes the next interrupt. It is consumed at once so a file reload cannot show it again.
@@ -165,6 +208,7 @@ public struct AlertInbox: Sendable {
         guard !pending.isEmpty else { return nil }
         let alert = pending.removeFirst()
         consumed.insert(alert.id)
+        local.removeAll { $0.id == alert.id }
         return alert
     }
 
@@ -173,6 +217,8 @@ public struct AlertInbox: Sendable {
     public mutating func read(_ id: String) -> Alert? {
         guard let index = unread.firstIndex(where: { $0.id == id }) else { return nil }
         consumed.insert(id)
+        filed.removeAll { $0.id == id }
+        local.removeAll { $0.id == id }
         return unread.remove(at: index)
     }
 }

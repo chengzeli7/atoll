@@ -67,6 +67,13 @@ Only the exact enabled Pause menu item in the running NetEase process can receiv
 
 The gear opens a fixed-size settings page. Its permission check stops on exit. The favorite refresh runs every 1.75 seconds only on the expanded music page. The two persisted switches share one configuration store with the context menu.
 
+### Machine status (`Modules/System/`, `App/SystemStatus.swift`)
+
+Settings has two sections in its header, 通用 and 本机. The gear reopens whichever was used last during the session. The 本机 section shows CPU, memory used and total, kernel pressure with the `kern.memorystatus_level` free percentage (the number `memory_pressure` prints; below 25% is tight, below 10% critical), swap, boot volume space, battery, thermal state, uptime and the three apps with the largest physical footprint, grouped by their outermost `.app` bundle.
+
+- Sampling runs on a `SystemSampler` actor, first after 0.6 s, then every 2 s, only while the section is on screen. Leaving the page, switching section or collapsing invalidates the timer and drops any late result. One sample costs about 5–20 ms including the process scan; disk space refreshes every fifth sample.
+- Memory alerts come from `DispatchSource.makeMemoryPressureSource`, never a timer. `MemoryAlertPolicy` stays silent on kernel warnings with 25% or more free, posts a quiet alert below 25%, interrupts on critical pressure or below 10%, throttles each kind to once per 15 minutes and withdraws the quiet alert when pressure returns to normal. These alerts live only in `AlertInbox` memory with source `atoll`; `alerts.json` is never written for them. Opening one shows the status section.
+
 ## 5. Kernel File Watcher & Pure CLI Build Pipeline (`Modules/Tasks/`, `Scripts/`)
 
 - Watch `~/.atoll/` using `DispatchSource.makeFileSystemObjectSource` (directory-level `write`/`rename` tracking so atomic `tmp → rename` writes from external agents never detach the watcher).

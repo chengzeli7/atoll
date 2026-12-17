@@ -2,14 +2,28 @@ import AppKit
 import AtollCore
 
 @MainActor final class Settings: Canvas {
+    enum Section { case general, system }
     let playback = NSSwitch()
     let pause = NSSwitch()
     private let preferences: Preferences
     let permission: Control
+    let generalTab: Control
+    let systemTab: Control
     private var timer: Timer?
     private var trusted = false
     private let check: () -> Bool
+    /// Kept across visits so the gear reopens the section that was last used.
+    private(set) var section = Section.general
+    private var mountedStatus: SystemStatus?
     var monitoring: Bool { timer?.isValid == true }
+    var status: SystemStatus {
+        if let mountedStatus { return mountedStatus }
+        let view = SystemStatus(preferences)
+        view.isHidden = true
+        addSubview(view, positioned: .below, relativeTo: generalTab)
+        mountedStatus = view
+        return view
+    }
 
     init(
         _ preferences: Preferences, check: @escaping () -> Bool = { AXIsProcessTrusted() },
@@ -20,7 +34,18 @@ import AtollCore
         permission = Control(
             CGRect(x: 396, y: 118, width: 94, height: 26), "定位当前应用并开启辅助功能",
             rest: 0.09, hover: 0.16, action: openAccess)
+        var choose: (Section) -> Void = { _ in }
+        generalTab = Control(CGRect(x: 16, y: 7, width: 48, height: 24), "通用设置", hover: 0.06) { choose(.general) }
+        systemTab = Control(CGRect(x: 68, y: 7, width: 48, height: 24), "本机状态", hover: 0.06) { choose(.system) }
         super.init(frame: CGRect(x: 0, y: 0, width: 514, height: 172))
+        wantsLayer = true
+        // Only `show(true)` reveals the page, so nothing samples before it is on screen.
+        isHidden = true
+        choose = { [weak self] in self?.select($0) }
+        for tab in [generalTab, systemTab] {
+            tab.imagePosition = .noImage
+            addSubview(tab)
+        }
         for (index, toggle) in [playback, pause].enumerated() {
             toggle.controlSize = .small
             toggle.sizeToFit()
@@ -35,6 +60,7 @@ import AtollCore
         permission.title = "去开启 ↗"
         permission.font = .systemFont(ofSize: 12, weight: .medium)
         addSubview(permission)
+        styleTabs()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -50,18 +76,60 @@ import AtollCore
         playback.state = preferences.showPlayback ? .on : .off
         pause.state = preferences.autoPause ? .on : .off
         trusted = check()
-        permission.isHidden = trusted
+        let general = section == .general
+        playback.isHidden = !general
+        pause.isHidden = !general
+        permission.isHidden = trusted || !general
+        mountedStatus?.update()
         needsDisplay = true
+    }
+
+    /// Switches between the two sections in place; the page frame never changes.
+    func select(_ next: Section) {
+        guard next != section else { return }
+        section = next
+        if !isHidden && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.18
+            fade.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            layer?.add(fade, forKey: "section")
+        }
+        styleTabs()
+        if !isHidden { show(true) }
+    }
+
+    private func styleTabs() {
+        for (tab, title, on) in [(generalTab, "通用", section == .general), (systemTab, "本机", section == .system)] {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            tab.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 13, weight: on ? .semibold : .medium),
+                    .foregroundColor: ink(on ? 1 : 0.45), .paragraphStyle: style,
+                ])
+            tab.setAccessibilitySelected(on)
+        }
     }
 
     func show(_ visible: Bool) {
         isHidden = !visible
-        if !visible {
+        let general = section == .general
+        if !visible || !general {
             timer?.invalidate()
             timer = nil
+        }
+        if !visible || general { mountedStatus?.stop() }
+        guard visible else { return }
+        update()
+        if general {
+            mountedStatus?.isHidden = true
+        } else {
+            status.isHidden = false
+            status.start()
             return
         }
-        update()
         guard timer == nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] tick in
             guard let self else {
@@ -75,7 +143,8 @@ import AtollCore
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        label("设置", CGRect(x: 26, y: 10, width: 100, height: 19), 13, weight: .semibold)
+        fill((section == .general ? generalTab : systemTab).frame, 12, ink(0.1))
+        guard section == .general else { return }
         for (index, text) in ["合上时显示播放信息", "外部视频开播自动暂停网易云", "辅助功能权限"].enumerated() {
             let y = CGFloat(51 + index * 40)
             label(text, CGRect(x: 26, y: y - 10, width: 300, height: 20), 13, color: ink(0.88))

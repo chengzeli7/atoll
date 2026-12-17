@@ -4,7 +4,10 @@ import Foundation
     private let file: URL
     private let key = "showPlaybackWhenCollapsed"
     private let pauseKey = "pauseNetEaseForExternalMedia"
+    private let memoryKey = "memoryPressureAlerts"
     private(set) var autoPause = true
+    /// Raise an alert when the kernel reports memory pressure and little memory is free.
+    private(set) var memoryAlerts = true
     private(set) var showPlayback = true
     var changed: () -> Void = {}
 
@@ -13,6 +16,7 @@ import Foundation
         let config = try? read()
         showPlayback = config?[key] as? Bool ?? true
         autoPause = config?[pauseKey] as? Bool ?? true
+        memoryAlerts = config?[memoryKey] as? Bool ?? true
     }
 
     private func read() throws -> [String: Any] {
@@ -24,6 +28,7 @@ import Foundation
 
     func toggle() throws { try save(key, !showPlayback) }
     func toggleAutoPause() throws { try save(pauseKey, !autoPause) }
+    func toggleMemoryAlerts() throws { try save(memoryKey, !memoryAlerts) }
     private func save(_ field: String, _ value: Bool) throws {
         var config = try read()
         config[field] = value
@@ -33,6 +38,7 @@ import Foundation
         try bytes.write(to: file, options: .atomic)
         showPlayback = config[key] as? Bool ?? true
         autoPause = config[pauseKey] as? Bool ?? true
+        memoryAlerts = config[memoryKey] as? Bool ?? true
         changed()
     }
 }

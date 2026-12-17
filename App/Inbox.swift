@@ -5,6 +5,7 @@ import AtollCore
     switch source {
     case "z3": "sparkle"
     case "feishu", "lark": "bubble.left.fill"
+    case MemoryAlert.source: "memorychip"
     default: "bell.fill"
     }
 }

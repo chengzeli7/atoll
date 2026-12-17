@@ -55,11 +55,12 @@ import Testing
     view.tasks.replace(tasks)
     for (name, page) in [
         ("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5)), ("light", .music), ("dual", .music),
-        ("video", .music), ("settings", .settings), ("authorized", .settings),
+        ("video", .music), ("settings", .settings), ("authorized", .settings), ("system", .settings),
         ("unread", .unread(pill: true)), ("unread-idle", .unread(pill: false)), ("inbox", .inbox(3)),
         ("alert", .alert(notch: view.hardwareWidth > 0)), ("alert-flat", .alert(notch: false)),
     ] {
         if name == "authorized" { authorized = true }
+        if name == "system" { view.settings.select(.system) }
         if name == "unread" {
             view.unread = [
                 Alert(

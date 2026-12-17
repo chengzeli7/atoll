@@ -1,0 +1,387 @@
+import AppKit
+import Testing
+
+@testable import Atoll
+@testable import AtollCore
+
+private let gib: UInt64 = 1 << 30
+private let mib: UInt64 = 1 << 20
+
+@Test func cpuUsageFromTickDeltas() throws {
+    let a = CPUTicks(user: 100, system: 50, idle: 800, nice: 50)
+    let b = CPUTicks(user: 160, system: 80, idle: 1_000, nice: 60)
+    // busy 60 + 30 + 10 = 100 of 300 ticks
+    let usage = try #require(CPUTicks.usage(from: a, to: b))
+    #expect(abs(usage - 1.0 / 3.0) < 1e-9)
+    #expect(CPUTicks.usage(from: a, to: a) == nil)
+    let idle = CPUTicks(user: 100, system: 50, idle: 900, nice: 50)
+    #expect(CPUTicks.usage(from: a, to: idle) == 0)
+}
+
+@Test func cpuUsageSurvivesCounterWrap() throws {
+    let a = CPUTicks(user: .max - 9, system: 0, idle: .max - 19, nice: 0)
+    let b = CPUTicks(user: 10, system: 0, idle: 20, nice: 0)
+    // 20 busy ticks and 40 idle ticks across the wrap.
+    let usage = try #require(CPUTicks.usage(from: a, to: b))
+    #expect(abs(usage - 20.0 / 60.0) < 1e-9)
+}
+
+@Test func byteFormatting() {
+    #expect(SystemFormat.bytes(0) == "0 MB")
+    #expect(SystemFormat.bytes(512) == "< 1 MB")
+    #expect(SystemFormat.bytes(820 * mib) == "820 MB")
+    #expect(SystemFormat.bytes(16 * gib) == "16 GB")
+    #expect(SystemFormat.bytes(gib * 112 / 10) == "11.2 GB")
+    #expect(SystemFormat.bytes(gib * 3 + gib / 20) == "3 GB")
+    #expect(SystemFormat.bytes(250 * gib) == "250 GB")
+    #expect(SystemFormat.bytes(1_536 * gib) == "1.5 TB")
+    #expect(SystemFormat.bytes(120_000_000_000, decimal: true) == "120 GB")
+    #expect(SystemFormat.bytes(494_380_000_000, decimal: true) == "494 GB")
+    #expect(SystemFormat.pair(gib * 112 / 10, 16 * gib) == "11.2 / 16 GB")
+    #expect(SystemFormat.pair(820 * mib, 2 * gib) == "820 MB / 2 GB")
+    #expect(SystemFormat.swap(used: 0, total: 0) == "未使用")
+    #expect(SystemFormat.swap(used: 1_228 * mib, total: 2 * gib) == "1.2 / 2 GB")
+}
+
+@Test func percentAndUptimeFormatting() {
+    #expect(SystemFormat.percent(nil) == "—")
+    #expect(SystemFormat.percent(.nan) == "—")
+    #expect(SystemFormat.percent(0.234) == "23%")
+    #expect(SystemFormat.percent(0.995) == "100%")
+    #expect(SystemFormat.percent(1.4) == "100%")
+    #expect(SystemFormat.percent(-0.1) == "0%")
+    #expect(SystemFormat.uptime(42) == "不到 1 分钟")
+    #expect(SystemFormat.uptime(12 * 60 + 5) == "12 分钟")
+    #expect(SystemFormat.uptime(5 * 3600) == "5 小时")
+    #expect(SystemFormat.uptime(5 * 3600 + 12 * 60) == "5 小时 12 分")
+    #expect(SystemFormat.uptime(3 * 86400 + 4 * 3600 + 59) == "3 天 4 小时")
+    #expect(SystemFormat.uptime(2 * 86400) == "2 天")
+    #expect(SystemFormat.uptime(-1) == "—")
+}
+
+@Test func pressureAndStrainLevels() {
+    #expect(MemoryPressure(kernelLevel: 1) == .normal)
+    #expect(MemoryPressure(kernelLevel: 2) == .warning)
+    #expect(MemoryPressure(kernelLevel: 4) == .critical)
+    #expect(MemoryPressure(kernelLevel: 0) == .normal)
+    // The free percentage decides; 25% is the boundary for "tight".
+    #expect(MemoryStrain(pressure: .warning, freePercent: 36) == .calm)
+    #expect(MemoryStrain(pressure: .normal, freePercent: 25) == .calm)
+    #expect(MemoryStrain(pressure: .normal, freePercent: 24) == .tight)
+    #expect(MemoryStrain(pressure: .normal, freePercent: 10) == .tight)
+    #expect(MemoryStrain(pressure: .normal, freePercent: 9) == .critical)
+    #expect(MemoryStrain(pressure: .critical, freePercent: 60) == .critical)
+    #expect(MemoryStrain(pressure: .warning, freePercent: nil) == .tight)
+    #expect(MemoryStrain(pressure: .normal, freePercent: nil) == .calm)
+    #expect(ThermalLevel(.serious).text == "过热")
+}
+
+@Test func batteryDescriptions() throws {
+    let charging = try #require(
+        Battery(description: [
+            "Type": "InternalBattery", "Current Capacity": 86, "Max Capacity": 100, "Is Charging": true,
+            "Power Source State": "AC Power",
+        ]))
+    #expect(charging.text == "86% · 充电中")
+    let full = try #require(
+        Battery(description: [
+            "Type": "InternalBattery", "Current Capacity": 100, "Max Capacity": 100, "Is Charged": true,
+            "Power Source State": "AC Power",
+        ]))
+    #expect(full.text == "100% · 已充满")
+    let held = Battery(level: 80, charging: false, external: true, charged: false)
+    #expect(held.text == "80% · 已接电源")
+    let unplugged = try #require(
+        Battery(description: [
+            "Type": "InternalBattery", "Current Capacity": 3200, "Max Capacity": 5000,
+            "Power Source State": "Battery Power",
+        ]))
+    #expect(unplugged.text == "64% · 电池供电")
+    #expect(Battery(description: ["Type": "UPS", "Current Capacity": 50]) == nil)
+    #expect(Battery(description: ["Type": "InternalBattery", "Is Present": false, "Current Capacity": 50]) == nil)
+}
+
+@Test func processGroupingByApp() {
+    #expect(
+        ProcessUsage.group(
+            path:
+                "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
+        ) == "Google Chrome")
+    #expect(ProcessUsage.group(path: "/Applications/Android Studio.app/Contents/MacOS/studio") == "Android Studio")
+    #expect(ProcessUsage.group(path: "/opt/homebrew/bin/node") == "node")
+    #expect(ProcessUsage.group(path: "") == nil)
+    let rows = [
+        ProcessUsage(name: "Google Chrome", bytes: 400 * mib), ProcessUsage(name: "Android Studio", bytes: 3 * gib),
+        ProcessUsage(name: "Google Chrome", bytes: 900 * mib), ProcessUsage(name: "node", bytes: 200 * mib),
+        ProcessUsage(name: "Atoll", bytes: 30 * mib), ProcessUsage(name: "", bytes: 9 * gib),
+    ]
+    let top = ProcessUsage.top(rows, limit: 3)
+    #expect(top.map(\.name) == ["Android Studio", "Google Chrome", "node"])
+    #expect(top[1].bytes == 1_300 * mib)
+    #expect(SystemFormat.top(top) == "Android Studio 3 GB  ·  Google Chrome 1.3 GB  ·  node 200 MB")
+    #expect(SystemFormat.top([]) == "—")
+}
+
+@Test func memoryAlertPolicyIsCalmAndThrottled() {
+    var policy = MemoryAlertPolicy()
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    // Kernel warnings with plenty of free memory stay silent.
+    #expect(policy.decide(.warning, freePercent: 36, now: start) == .none)
+    #expect(policy.decide(.warning, freePercent: 18, now: start) == .quiet)
+    #expect(policy.decide(.warning, freePercent: 15, now: start.addingTimeInterval(60)) == .none)
+    #expect(policy.decide(.normal, freePercent: 40, now: start.addingTimeInterval(120)) == .retract)
+    // Flapping back within the cooldown does not raise it again.
+    #expect(policy.decide(.warning, freePercent: 20, now: start.addingTimeInterval(180)) == .none)
+    // Escalation still interrupts once.
+    #expect(policy.decide(.critical, freePercent: 20, now: start.addingTimeInterval(200)) == .interrupt)
+    #expect(policy.decide(.critical, freePercent: 5, now: start.addingTimeInterval(260)) == .none)
+    let later = start.addingTimeInterval(200 + MemoryAlertPolicy.cooldown)
+    #expect(policy.decide(.critical, freePercent: 5, now: later) == .interrupt)
+    #expect(policy.decide(.warning, freePercent: 20, now: later.addingTimeInterval(MemoryAlertPolicy.cooldown)) == .quiet)
+}
+
+@Test func memoryAlertText() throws {
+    let now = Date(timeIntervalSince1970: 2_000_000)
+    let quiet = try #require(
+        MemoryAlert.make(
+            .quiet, freePercent: 18, top: ProcessUsage(name: "Android Studio", bytes: 6 * gib), now: now))
+    #expect(quiet.priority == .quiet && quiet.source == MemoryAlert.source)
+    #expect(quiet.title == "内存吃紧")
+    #expect(quiet.summary == "空闲 18% · 最占内存 Android Studio 6 GB")
+    #expect(quiet.url == nil && quiet.createdAt == now)
+    let loud = try #require(MemoryAlert.make(.interrupt, freePercent: nil, top: nil, now: now))
+    #expect(loud.priority == .interrupt && loud.title == "内存告急" && loud.summary.isEmpty)
+    #expect(MemoryAlert.make(.retract, freePercent: 5, top: nil) == nil)
+}
+
+@Test func localAlertsSurviveFileReloads() throws {
+    var inbox = AlertInbox()
+    let filed = Alert(
+        id: "f1", source: "feishu", priority: .quiet, title: "周会纪要", createdAt: Date(timeIntervalSince1970: 10))
+    inbox.sync([filed])
+    let first = try #require(
+        MemoryAlert.make(.quiet, freePercent: 20, top: nil, now: Date(timeIntervalSince1970: 20)))
+    inbox.post(first)
+    #expect(inbox.unread.map(\.id) == [first.id, "f1"])
+    // A file reload keeps the in-app alert.
+    inbox.sync([filed])
+    #expect(inbox.unread.map(\.id) == [first.id, "f1"])
+    // A newer alert of the same source replaces the older one.
+    let second = try #require(
+        MemoryAlert.make(.quiet, freePercent: 15, top: nil, now: Date(timeIntervalSince1970: 30)))
+    inbox.post(second)
+    #expect(inbox.unread.map(\.id) == [second.id, "f1"])
+    let withdrawn = inbox.retract(source: MemoryAlert.source)
+    let again = inbox.retract(source: MemoryAlert.source)
+    #expect(withdrawn && !again)
+    #expect(inbox.unread.map(\.id) == ["f1"])
+    // Reading an in-app alert removes it for good.
+    inbox.post(first)
+    let read = inbox.read(first.id)
+    #expect(read != nil)
+    inbox.sync([filed])
+    #expect(inbox.unread.map(\.id) == ["f1"])
+    // Interrupts queue once, survive a reload and are consumed when taken.
+    let loud = try #require(MemoryAlert.make(.interrupt, freePercent: 5, top: nil))
+    inbox.post(loud)
+    inbox.sync([])
+    #expect(inbox.pending.map(\.id) == [loud.id])
+    let taken = inbox.takeInterrupt()
+    #expect(taken?.id == loud.id)
+    inbox.sync([])
+    #expect(inbox.pending.isEmpty && inbox.unread.isEmpty)
+}
+
+@Test func liveProbeReadsThisMachine() async throws {
+    let sampler = SystemSampler()
+    let first = await sampler.sample(processes: 0)
+    #expect(first.cpu == nil)
+    #expect(first.memoryTotal > 0 && first.memoryUsed > 0 && first.memoryUsed <= first.memoryTotal)
+    let free = try #require(first.freePercent)
+    #expect((0...100).contains(free))
+    #expect(first.uptime > 60)
+    #expect((first.diskFree ?? 0) > 0 && (first.diskTotal ?? 0) >= (first.diskFree ?? 0))
+    try await Task.sleep(for: .seconds(SystemStatus.firstDelay))
+    let clock = ContinuousClock()
+    var second = SystemSnapshot()
+    let elapsed = await clock.measure { second = await sampler.sample() }
+    var retries = 0
+    while second.cpu == nil && retries < 5 {
+        try await Task.sleep(for: .milliseconds(400))
+        second = await sampler.sample()
+        retries += 1
+    }
+    let cpu = try #require(second.cpu)
+    #expect((0...1).contains(cpu))
+    #expect(!second.top.isEmpty && second.top.count <= 3)
+    // One full sample, process scan included, must stay cheap.
+    #expect(elapsed < .milliseconds(250))
+    print("System sample took \(elapsed), top \(SystemFormat.top(second.top))")
+}
+
+@MainActor @Test func worstCaseValuesFitTheirSlots() {
+    let font = SystemStatus.valueFont
+    func width(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+    let heavy = SystemSnapshot(
+        cpu: 1, memoryUsed: 999 * mib, memoryTotal: 128 * gib, freePercent: 100, pressure: .critical,
+        swapUsed: 999 * mib, swapTotal: 20 * gib, diskFree: 999_000_000_000, diskTotal: 4_000_000_000_000,
+        battery: Battery(level: 100, charging: false, external: true, charged: false), thermal: .critical,
+        uptime: 999 * 86400 + 23 * 3600)
+    let text = SystemStatus.Values(heavy)
+    #expect(width(text.cpu) <= SystemStatus.barValueWidth)
+    #expect(width(text.memory) <= SystemStatus.barValueWidth)
+    for value in [text.swap, text.disk, text.battery, text.thermal, text.uptime] {
+        #expect(width(value) <= SystemStatus.columnWidth - 64 - 4, "\(value) overflows")
+    }
+    // The free figure shares its row with the pressure word on the left.
+    #expect(width(text.free) <= SystemStatus.columnWidth - 116 - 8)
+    #expect(SystemStatus.Values(nil).cpu == "—" && SystemStatus.Values(nil).top == "—")
+    // Rows stay inside the island and above its rounded bottom edge.
+    #expect(SystemStatus.footerCenter + 10 <= 172 - 12)
+    #expect(SystemStatus.columns[1] + SystemStatus.columnWidth <= 490)
+}
+
+@MainActor @Test func statusSamplesOnlyWhileVisible() async throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let prefs = Preferences(folder: folder)
+    let media = Media(favorites: Favorites(trusted: { false }))
+    media.accept(try JSONDecoder().decode(Track.self, from: Data(#"{"title":"Track","playing":true}"#.utf8)))
+    let panel = Panel(screen: try #require(NSScreen.screens.first), media: media, preferences: prefs)
+    prefs.changed = { [weak panel] in panel?.refresh() }
+    defer {
+        panel.collapse()
+        panel.close()
+    }
+    panel.island.accessStatus = { false }
+    panel.expand()
+    let frame = panel.frame
+    panel.island.pages.settingsButton.performClick(nil)
+    let settings = panel.island.settings
+    #expect(settings.section == .general && settings.monitoring)
+    settings.systemTab.performClick(nil)
+    let status = settings.status
+    #expect(settings.section == .system)
+    #expect(status.sampling && !status.isHidden)
+    #expect(!settings.monitoring)
+    #expect(settings.playback.isHidden && settings.pause.isHidden && settings.permission.isHidden)
+    #expect(panel.island.surface == .settings && panel.frame == frame)
+    let limit = ContinuousClock.now.advanced(by: .seconds(3))
+    while status.snapshot == nil && ContinuousClock.now < limit { try await Task.sleep(for: .milliseconds(20)) }
+    #expect((status.snapshot?.memoryTotal ?? 0) > 0)
+    // Media updates re-render settings without restarting or duplicating the sampler.
+    panel.refresh()
+    #expect(status.sampling)
+    // Leaving the page stops sampling at once.
+    panel.select(music: false)
+    #expect(!status.sampling && !settings.monitoring)
+    panel.showSettings()
+    #expect(settings.section == .system && status.sampling)
+    panel.collapse()
+    #expect(!status.sampling && !settings.monitoring)
+    // The gear reopens the last section; the general tab brings the switches back.
+    panel.expand()
+    panel.showSettings()
+    #expect(status.sampling)
+    settings.generalTab.performClick(nil)
+    #expect(!status.sampling && status.isHidden && settings.monitoring)
+    #expect(!settings.playback.isHidden && !settings.permission.isHidden)
+    // The alert switch persists with the other preferences.
+    #expect(prefs.memoryAlerts)
+    status.alerts.state = .off
+    _ = status.alerts.sendAction(status.alerts.action, to: status.alerts.target)
+    #expect(!Preferences(folder: folder).memoryAlerts && status.alerts.state == .off)
+    #expect(Preferences(folder: folder).showPlayback)
+}
+
+@MainActor @Test func memoryAlertOpensStatusPage() throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let media = Media(favorites: Favorites(trusted: { false }))
+    let panel = Panel(
+        screen: try #require(NSScreen.screens.first), media: media, preferences: Preferences(folder: folder))
+    defer {
+        panel.collapse()
+        panel.close()
+    }
+    var inbox = AlertInbox()
+    let alert = try #require(MemoryAlert.make(.quiet, freePercent: 18, top: nil))
+    inbox.post(alert)
+    panel.unreadOpened = { inbox.read($0.id) }
+    panel.setUnread(inbox.unread)
+    panel.showInbox()
+    #expect(panel.island.surface == .inbox(1))
+    panel.island.inbox.rows.clicked(alert)
+    #expect(panel.island.surface == .settings)
+    #expect(panel.island.settings.section == .system && panel.island.settings.status.sampling)
+    #expect(inbox.unread.isEmpty)
+    panel.collapse()
+    #expect(!panel.island.settings.status.sampling)
+    // Tapping an interrupt capsule about memory expands straight onto the status page.
+    let loud = try #require(MemoryAlert.make(.interrupt, freePercent: 5, top: nil))
+    #expect(panel.present(loud))
+    panel.island.tapAlert()
+    #expect(panel.expanded && panel.island.surface == .settings)
+    #expect(panel.island.settings.status.sampling)
+}
+
+/// Deterministic picture of the status page for manual review. Writes only with ATOLL_RENDER_DIR set.
+@MainActor @Test func renderStatusPage() throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let settings = Settings(Preferences(folder: folder), check: { true }) {}
+    settings.appearance = NSAppearance(named: .darkAqua)
+    settings.select(.system)
+    settings.update()
+    // Reveal without `show(true)` so no live sample replaces the fixtures.
+    settings.isHidden = false
+    settings.status.isHidden = false
+    #expect(!settings.status.sampling)
+    let samples: [(String, SystemSnapshot)] = [
+        (
+            "status-calm",
+            SystemSnapshot(
+                cpu: 0.23, memoryUsed: gib * 112 / 10, memoryTotal: 16 * gib, freePercent: 36, pressure: .warning,
+                swapUsed: 1_228 * mib, swapTotal: 2 * gib, diskFree: 120_400_000_000, diskTotal: 494_000_000_000,
+                battery: Battery(level: 86, charging: true, external: true, charged: false), thermal: .nominal,
+                uptime: 3 * 86400 + 4 * 3600,
+                top: [
+                    ProcessUsage(name: "Android Studio", bytes: 3_300 * mib),
+                    ProcessUsage(name: "Google Chrome", bytes: 1_300 * mib),
+                    ProcessUsage(name: "Atoll", bytes: 28 * mib),
+                ])
+        ),
+        (
+            "status-tight",
+            SystemSnapshot(
+                cpu: 0.91, memoryUsed: gib * 148 / 10, memoryTotal: 16 * gib, freePercent: 18, pressure: .warning,
+                swapUsed: 5 * gib, swapTotal: 6 * gib, diskFree: 38_000_000_000, diskTotal: 494_000_000_000,
+                battery: Battery(level: 41, charging: false, external: false, charged: false), thermal: .serious,
+                uptime: 9 * 86400,
+                top: [
+                    ProcessUsage(name: "Android Studio", bytes: 7_200 * mib),
+                    ProcessUsage(name: "qemu-system-aarch64", bytes: 2_900 * mib),
+                    ProcessUsage(name: "Google Chrome", bytes: 1_900 * mib),
+                ])
+        ),
+    ]
+    for (name, sample) in samples {
+        settings.status.apply(sample)
+        #expect(settings.status.accessibilityLabel()?.contains("CPU") == true)
+        guard let directory = ProcessInfo.processInfo.environment["ATOLL_RENDER_DIR"] else { continue }
+        let host = Canvas(frame: CGRect(x: 0, y: 0, width: 514, height: 172))
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.black.cgColor
+        host.appearance = NSAppearance(named: .darkAqua)
+        host.addSubview(settings)
+        defer { settings.removeFromSuperview() }
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let image = try #require(rep.representation(using: .png, properties: [:]))
+        try image.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
+    }
+}

@@ -119,7 +119,8 @@ import AtollCore
         refresh()
     }
 
-    func expand(inbox: Bool = false) {
+    /// `status` opens settings on the machine status section, e.g. from a memory alert.
+    func expand(inbox: Bool = false, status: Bool = false) {
         guard !expanded, island.alert == nil else { return }
         if let origin = swallowOrigin {
             let now = NSEvent.mouseLocation
@@ -130,8 +131,25 @@ import AtollCore
         willOpen()
         if island.media.slots.active?.app != NetEaseMenu.bundleID { island.media.refreshPrimary() }
         island.tasks.frozen = false
-        render(inbox && !island.unread.isEmpty ? .inbox(island.unread.count) : home)
+        if status {
+            island.settings.select(.system)
+            beforeSettings = home
+            render(.settings)
+        } else {
+            render(inbox && !island.unread.isEmpty ? .inbox(island.unread.count) : home)
+        }
         visibilityChanged()
+    }
+
+    /// Shows live CPU and memory figures inside settings.
+    func showSystemStatus() {
+        guard expanded else { return }
+        island.settings.select(.system)
+        guard island.surface != .settings else { return }
+        wheel = WheelGesture()
+        beforeSettings = island.surface
+        render(.settings)
+        island.resetScroll()
     }
 
     /// Music or tasks, whichever the user last chose and is still available.
@@ -180,6 +198,8 @@ import AtollCore
         unreadOpened(alert)
         if let url = alert.url, NSWorkspace.shared.open(url) {
             collapse()
+        } else if alert.source == MemoryAlert.source {
+            showSystemStatus()
         } else {
             refresh()
         }
@@ -202,10 +222,14 @@ import AtollCore
         countdown.cancel()
         island.alert = nil
         if open, let url = alert.url { NSWorkspace.shared.open(url) }
+        // Tapping a memory alert opens the machine status it is about.
+        let status = open && alert.url == nil && alert.source == MemoryAlert.source
         let small = collapsed
-        swallowOrigin = small.frame(on: display).contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation : nil
+        swallowOrigin =
+            !status && small.frame(on: display).contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation : nil
         render(small)
         alertFinished(alert)
+        if status { expand(status: true) }
     }
 
     func select(music: Bool) {
