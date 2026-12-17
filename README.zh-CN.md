@@ -1,19 +1,30 @@
-# Atoll
+<p align="center">
+  <img src="Assets/AppIcon.svg" width="96" height="96" alt="Atoll 图标">
+</p>
 
-[English](README.md) | 简体中文
+<h1 align="center">Atoll</h1>
 
-[![macOS 27+](https://img.shields.io/badge/macOS-27%2B-000000?style=flat-square)](https://www.apple.com/macos/)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square)](https://www.swift.org/)
-[![Apple Silicon](https://img.shields.io/badge/Arch-Apple%20Silicon-555555?style=flat-square)](#快速开始)
-[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)](LICENSE)
+<p align="center">
+  <strong>面向 macOS 27+ 的极简零抖动灵动岛</strong><br>
+  在同一块液态黑刘海中融合克制的媒体控制、通用 AI Agent 任务面板与即看即走的轻量提醒。
+</p>
 
-面向 **macOS 27+** 的极简零抖动灵动岛 —— 在同一块液态黑刘海中融合克制的媒体播放器、通用 AI Agent 任务面板与即看即走的轻量提醒。
+<p align="center">
+  <a href="README.md">English</a> · 简体中文
+</p>
 
-完全基于 Swift 6、SwiftUI 与 AppKit 纯 CLI（SwiftPM）构建，无需 Xcode GUI，零轮询定时器，无冗余杂项。
+<p align="center">
+  <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-27%2B-000000?style=flat-square" alt="macOS 27+"></a>
+  <a href="https://www.swift.org/"><img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square" alt="Swift 6"></a>
+  <a href="#快速开始"><img src="https://img.shields.io/badge/Arch-Apple%20Silicon-555555?style=flat-square" alt="Apple Silicon"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square" alt="MIT 协议"></a>
+</p>
 
 <p align="center">
   <img src="Assets/demo.gif" width="960" alt="Atoll 演示：收起态播放、轻提示胶囊、音乐 / Agent 任务 / 设置三页，最后收回并显示未读铃铛">
 </p>
+
+完全基于 Swift 6 与 AppKit 纯 CLI（SwiftPM）构建，无需 Xcode GUI，零轮询定时器，无冗余杂项。
 
 ---
 

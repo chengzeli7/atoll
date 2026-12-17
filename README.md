@@ -1,19 +1,30 @@
-# Atoll
+<p align="center">
+  <img src="Assets/AppIcon.svg" width="96" height="96" alt="Atoll logo">
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<h1 align="center">Atoll</h1>
 
-[![macOS 27+](https://img.shields.io/badge/macOS-27%2B-000000?style=flat-square)](https://www.apple.com/macos/)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?style=flat-square)](https://www.swift.org/)
-[![Apple Silicon](https://img.shields.io/badge/Arch-Apple%20Silicon-555555?style=flat-square)](#quick-start)
-[![License: MIT](https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square)](LICENSE)
+<p align="center">
+  <strong>A whisper-quiet, zero-jitter Dynamic Island for macOS 27+</strong><br>
+  Calm media control, a universal AI agent task surface, and ephemeral alerts in a single liquid-black notch.
+</p>
 
-A whisper-quiet, zero-jitter Dynamic Island for **macOS 27+** — pairing a calm media controller, a universal AI agent task list, and ephemeral alerts inside a single liquid-black notch.
+<p align="center">
+  English · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-Built natively in Swift 6, SwiftUI, and AppKit via SwiftPM CLI — no Xcode GUI, no polling timers, and no bloat.
+<p align="center">
+  <a href="https://www.apple.com/macos/"><img src="https://img.shields.io/badge/macOS-27%2B-000000?style=flat-square" alt="macOS 27+"></a>
+  <a href="https://www.swift.org/"><img src="https://img.shields.io/badge/Swift-6-F05138?style=flat-square" alt="Swift 6"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/Arch-Apple%20Silicon-555555?style=flat-square" alt="Apple Silicon"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2ea44f?style=flat-square" alt="MIT License"></a>
+</p>
 
 <p align="center">
   <img src="Assets/demo.gif" width="960" alt="Atoll demo: collapsed playback, an alert capsule, the music, agent task and settings pages, then a quiet unread bell">
 </p>
+
+Built natively in Swift 6 and AppKit via SwiftPM CLI — no Xcode GUI, no polling timers, and no bloat.
 
 ---
 
