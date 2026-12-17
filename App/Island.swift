@@ -35,6 +35,22 @@ import AtollCore
         return page
     }
     private var strip: SourceStrip?
+    /// Interrupt currently shown in the collapsed capsule. Cleared for good once dismissed.
+    var alert: Alert?
+    var unread: [Alert] = []
+    var tapAlert: () -> Void = {}
+    var openInbox: () -> Void = {}
+    var readAlert: (Alert) -> Void = { _ in }
+    private var mountedInbox: AlertScroll?
+    var inbox: AlertScroll {
+        if let mountedInbox { return mountedInbox }
+        let view = AlertScroll(frame: .zero)
+        view.isHidden = true
+        view.rows.clicked = { [weak self] in self?.readAlert($0) }
+        viewport.addSubview(view)
+        mountedInbox = view
+        return view
+    }
 
     let cover = CALayer()
     private let viewport = Viewport(frame: .zero)
@@ -110,8 +126,25 @@ import AtollCore
         next.icon("forward.fill", size: 13, color: ink(0.92))
     }
     required init?(coder: NSCoder) { nil }
-    override func mouseDown(with event: NSEvent) { if !surface.expanded { open() } }
+    override func mouseDown(with event: NSEvent) {
+        guard !surface.expanded else { return }
+        if surface.isAlert {
+            tapAlert()
+        } else if overBadge(convert(event.locationInWindow, from: nil)) {
+            openInbox()
+        } else {
+            open()
+        }
+    }
     override func mouseEntered(with event: NSEvent) { open() }
+    override func mouseMoved(with event: NSEvent) { if !surface.expanded { open() } }
+
+    /// The unread mark only opens on click, so hovering it must not expand the island.
+    func overBadge(_ point: CGPoint) -> Bool {
+        guard case .unread = surface else { return false }
+        return point.x >= bounds.width - 44 && bounds.contains(point)
+    }
+    var badgeCenter: CGPoint { CGPoint(x: bounds.width - (unread.count > 9 ? 26 : 22), y: 16) }
     override func mouseExited(with event: NSEvent) { leave() }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -119,7 +152,9 @@ import AtollCore
         addTrackingArea(
             NSTrackingArea(
                 rect: .zero,
-                options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited, .enabledDuringMouseDrag],
+                options: [
+                    .activeAlways, .inVisibleRect, .mouseEnteredAndExited, .mouseMoved, .enabledDuringMouseDrag,
+                ],
                 owner: self))
     }
 
@@ -135,9 +170,15 @@ import AtollCore
         previous.isEnabled = media.canSend && media.track?.supports(5) == true
         next.isEnabled = media.canSend && media.track?.supports(4) == true
         if page.expanded {
+            let tab: PageSwitch.Tab? =
+                switch page {
+                case .music: .music
+                case .settings: .settings
+                case .tasks: .tasks
+                default: nil
+                }
             pages.show(
-                music: music, settings: page == .settings, available: media.track != nil, playing: playing,
-                color: accent,
+                tab: tab, available: media.track != nil, playing: playing, color: accent,
                 urgent: urgent, count: tasks.visible.count)
         } else {
             pages.hide()
@@ -178,11 +219,15 @@ import AtollCore
 
     func refresh(_ page: Surface) {
         let music = page == .music
-        let list = page.expanded && !music && page != .settings
+        let list = if case .tasks = page { true } else { false }
+        let unreadPage = if case .inbox = page { true } else { false }
+        let wasUnreadPage = if case .inbox = surface { true } else { false }
         let switchPages =
             page.expanded && surface.expanded
-            && ((surface == .music) != music || (surface == .settings) != (page == .settings))
+            && ((surface == .music) != music || (surface == .settings) != (page == .settings)
+                || wasUnreadPage != unreadPage)
         let enteringList = list && (switchPages || !surface.expanded)
+        let morph = page != surface && (page.expanded != surface.expanded || page.isAlert != surface.isAlert)
         surface = page
         if page.expanded && !mounted { mountControls() }
         if mounted { updateControls(page, music: music) }
@@ -190,19 +235,35 @@ import AtollCore
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         viewport.frame = CGRect(x: 0, y: 0, width: page.expanded ? 514 : bounds.width, height: bounds.height)
-        if switchPages && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if switchPages && !reduced {
             let slide = CATransition()
             slide.type = .push
             slide.subtype = music ? .fromBottom : .fromTop
-            slide.duration = 0.62
-            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            slide.duration = Self.pageDuration
+            slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
             viewport.layer?.add(slide, forKey: "page")
         } else if !page.expanded {
             viewport.layer?.removeAnimation(forKey: "page")
         }
+        if morph && !reduced {
+            reveal(viewport.layer, expanding: page.expanded)
+            if page.expanded { reveal(pages.layer, expanding: true) }
+        }
         scrubber.isHidden = !music
         scrubber.refresh(active: music)
         if page == .settings { settings.show(true) } else { options?.show(false) }
+        if unreadPage {
+            inbox.isHidden = false
+            inbox.frame = CGRect(x: 18, y: 48, width: 490, height: 124)
+            if inbox.rows.items != unread { inbox.rows.items = unread }
+            if !wasUnreadPage {
+                inbox.contentView.scroll(to: .zero)
+                inbox.reflectScrolledClipView(inbox.contentView)
+            }
+        } else {
+            mountedInbox?.isHidden = true
+        }
         if music && media.slots.dual && !media.favorites.needsAccess {
             if strip == nil {
                 let bar = SourceStrip(media: media)
@@ -229,7 +290,8 @@ import AtollCore
             }
             scroll.updateFade()
         }
-        let visible = music || page == .pill
+        let compact = page == .pill || page == .unread(pill: true)
+        let visible = music || compact
         cover.isHidden = !visible
         if visible {
             let side: CGFloat = music ? 124 : 19
@@ -249,12 +311,40 @@ import AtollCore
                 }
                 cover.contents = image
             }
-            let center = music ? CGPoint(x: 168 + titleWidth + 16, y: titleY + 12) : CGPoint(x: 218, y: 16)
-            wave.show(at: center, playing: playing, color: accent, mini: false)
+            if music || page == .pill {
+                let center = music ? CGPoint(x: 168 + titleWidth + 16, y: titleY + 12) : CGPoint(x: 218, y: 16)
+                wave.show(at: center, playing: playing, color: accent, mini: false)
+            } else {
+                wave.stop()
+            }
         } else {
             wave.stop()
         }
         viewport.needsDisplay = true
+    }
+
+    static let pageDuration = 0.26
+
+    /// Light fade and scale so content arrives with the silhouette instead of snapping in.
+    private func reveal(_ layer: CALayer?, expanding: Bool) {
+        guard let layer else { return }
+        let scale: CGFloat = expanding ? 0.95 : 0.9
+        let dx = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+        let dy = (0.5 - layer.anchorPoint.y) * layer.bounds.height
+        let shrink = CATransform3DConcat(
+            CATransform3DConcat(CATransform3DMakeTranslation(-dx, -dy, 0), CATransform3DMakeScale(scale, scale, 1)),
+            CATransform3DMakeTranslation(dx, dy, 0))
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        let zoom = CABasicAnimation(keyPath: "transform")
+        zoom.fromValue = NSValue(caTransform3D: shrink)
+        zoom.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        let group = CAAnimationGroup()
+        group.animations = [fade, zoom]
+        group.duration = expanding ? 0.24 : 0.2
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+        layer.add(group, forKey: "morph")
     }
 
     private var source: String {
@@ -270,6 +360,42 @@ import AtollCore
         let title = media.track?.title ?? ""
         switch surface {
         case .idle, .settings: return
+        case .unread(let pill):
+            if pill {
+                let start: CGFloat = hardwareWidth > 0 ? 27 : 36
+                let end = hardwareWidth > 0 ? bounds.width / 2 - 2 - hardwareWidth / 2 : bounds.width - 58
+                if end - start >= 12 {
+                    label(
+                        title, CGRect(x: start, y: 0, width: end - start, height: 32), 12, color: ink(0.86),
+                        weight: .medium)
+                }
+            }
+            drawUnreadMark()
+        case .alert(let notch):
+            guard let alert else { return }
+            let top: CGFloat = notch ? (safeTop > 0 ? safeTop + 3 : 36) : 4
+            drawSymbol(symbol(for: alert.source), center: CGPoint(x: 26, y: top + 14), size: 12, color: ink(0.92))
+            let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+            let room = bounds.width - 44 - 22
+            let width = min(
+                alert.summary.isEmpty ? room : 200,
+                ceil((alert.title as NSString).size(withAttributes: [.font: titleFont]).width) + 1)
+            label(alert.title, CGRect(x: 44, y: top, width: width, height: 28), 13, weight: .semibold)
+            if !alert.summary.isEmpty && room - width > 24 {
+                label(
+                    alert.summary, CGRect(x: 44 + width + 8, y: top, width: room - width - 8, height: 28), 12,
+                    color: ink(0.62))
+            }
+        case .inbox(let count):
+            label("未读", CGRect(x: 26, y: 20, width: 130, height: 22), 13, weight: .semibold)
+            label(
+                "\(count) 条 · 打开即移除", CGRect(x: 296, y: 20, width: 200, height: 22), 11, color: ink(0.42),
+                alignment: .right)
+            if count == 0 {
+                label(
+                    "没有未读", CGRect(x: 0, y: 80, width: 514, height: 20), 13, color: ink(0.76),
+                    weight: .medium, alignment: .center)
+            }
         case .pill:
             let start: CGFloat = hardwareWidth > 0 ? 27 : 36
             let end = hardwareWidth > 0 ? 116 - hardwareWidth / 2 : 200
@@ -316,5 +442,18 @@ import AtollCore
                 .withSymbolConfiguration(.init(paletteColors: [ink(0.56)]))
             symbol?.draw(in: cover.frame.insetBy(dx: cover.frame.width * 0.25, dy: cover.frame.height * 0.25))
         }
+    }
+
+    private func drawUnreadMark() {
+        let center = badgeCenter
+        drawSymbol("bell", center: center, size: 12, color: ink(0.82))
+        let text = unread.count > 99 ? "99+" : "\(unread.count)"
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold)
+        let width = max(12, ceil((text as NSString).size(withAttributes: [.font: font]).width) + 6)
+        let rect = CGRect(x: center.x + 1, y: center.y - 13, width: width, height: 12)
+        // Knock the count out of the bell with a black gap instead of an outline.
+        fill(rect.insetBy(dx: -1.5, dy: -1.5), 7.5, .black)
+        fill(rect, 6, ink(0.94))
+        label(text, rect, 8.5, color: .black, weight: .bold, alignment: .center, digits: true)
     }
 }

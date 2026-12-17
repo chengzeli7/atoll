@@ -7,13 +7,25 @@ import AtollCore
     let island: Island
     private let preferences: Preferences
     private let displayItem = NSMenuItem(title: "合上时展示播放内容", action: #selector(toggleDisplay), keyEquivalent: "")
-    private var collapsed: Surface { preferences.showPlayback && island.media.track != nil ? .pill : .idle }
+    private var collapsed: Surface {
+        if island.alert != nil { return .alert(notch: island.hardwareWidth > 0) }
+        let pill = preferences.showPlayback && island.media.track != nil
+        if !island.unread.isEmpty { return .unread(pill: pill) }
+        return pill ? .pill : .idle
+    }
     private let root = Canvas(frame: .zero)
     private let silhouette = CAShapeLayer()
     private let display: CGRect
     private var target: Surface?
     private var transitionID = 0
-    private var swallowHover = false
+    /// Pointer location when the island collapsed under it. Hover reopens only after the pointer moves.
+    private var swallowOrigin: CGPoint?
+    private var beforeSettings = Surface.music
+    private let countdown = Countdown()
+    var alertDwell: Duration = .milliseconds(2500)
+    var alertFinished: (Alert) -> Void = { _ in }
+    var unreadOpened: (Alert) -> Void = { _ in }
+    static let morphDuration = 0.3
     private var wheel = WheelGesture()
     private let grace = ExitGrace()
     private var lastPageMusic = true
@@ -52,10 +64,27 @@ import AtollCore
             island.hardwareWidth = max(0, right.minX - left.maxX)
         }
         island.open = { [weak self] in
-            self?.grace.cancel()
-            self?.expand()
+            guard let self else { return }
+            if self.island.alert != nil {
+                self.countdown.cancel()
+                return
+            }
+            self.grace.cancel()
+            if !self.expanded && self.island.overBadge(self.pointerInIsland) { return }
+            self.expand()
         }
-        island.leave = { [weak self] in self?.pointerLeft() }
+        island.leave = { [weak self] in
+            guard let self else { return }
+            if self.island.alert != nil {
+                self.countdown.start(.milliseconds(400))
+                return
+            }
+            self.pointerLeft()
+        }
+        island.tapAlert = { [weak self] in self?.finishAlert(open: true) }
+        island.openInbox = { [weak self] in self?.showInbox() }
+        island.readAlert = { [weak self] in self?.read($0) }
+        countdown.fire = { [weak self] in self?.finishAlert(open: false) }
         island.openSettings = { [weak self] in self?.showSettings() }
         island.switchPage = { [weak self] in self?.select(music: $0) }
         island.hold = { [weak self] held in
@@ -90,22 +119,91 @@ import AtollCore
         refresh()
     }
 
-    func expand() {
-        guard !expanded, !swallowHover else { return }
+    func expand(inbox: Bool = false) {
+        guard !expanded, island.alert == nil else { return }
+        if let origin = swallowOrigin {
+            let now = NSEvent.mouseLocation
+            guard hypot(now.x - origin.x, now.y - origin.y) > 6 else { return }
+            swallowOrigin = nil
+        }
         wheel = WheelGesture()
         willOpen()
         if island.media.slots.active?.app != NetEaseMenu.bundleID { island.media.refreshPrimary() }
         island.tasks.frozen = false
-        let music = island.media.slots.anyPlaying && lastPageMusic
-        render(music ? .music : .tasks(island.tasks.visible.count))
+        render(inbox && !island.unread.isEmpty ? .inbox(island.unread.count) : home)
         visibilityChanged()
     }
 
+    /// Music or tasks, whichever the user last chose and is still available.
+    private var home: Surface {
+        island.media.slots.anyPlaying && lastPageMusic ? .music : .tasks(island.tasks.visible.count)
+    }
+
+    /// The gear toggles: a second click returns to the page that was open before settings.
     func showSettings() {
         guard expanded else { return }
         wheel = WheelGesture()
+        if island.surface == .settings {
+            switch beforeSettings {
+            case .music where island.media.track != nil: select(music: true)
+            case .inbox where !island.unread.isEmpty: render(.inbox(island.unread.count))
+            default: select(music: false)
+            }
+            return
+        }
+        beforeSettings = island.surface
         render(.settings)
         island.resetScroll()
+    }
+
+    func showInbox() {
+        guard !island.unread.isEmpty else { return }
+        swallowOrigin = nil
+        if expanded {
+            render(.inbox(island.unread.count))
+        } else {
+            grace.cancel()
+            expand(inbox: true)
+        }
+    }
+
+    func setUnread(_ list: [Alert]) {
+        island.unread = list
+        refresh()
+    }
+
+    /// Opening an unread alert removes it at once; nothing is kept as read history.
+    func read(_ alert: Alert) {
+        island.unread.removeAll { $0.id == alert.id }
+        unreadOpened(alert)
+        if let url = alert.url, NSWorkspace.shared.open(url) {
+            collapse()
+        } else {
+            refresh()
+        }
+    }
+
+    var canPresent: Bool { !expanded && island.alert == nil }
+
+    @discardableResult
+    func present(_ alert: Alert) -> Bool {
+        guard canPresent else { return false }
+        island.alert = alert
+        render(collapsed)
+        countdown.start(alertDwell)
+        return true
+    }
+
+    /// Ends the interrupt capsule. The alert is dropped here and never stored.
+    func finishAlert(open: Bool) {
+        guard let alert = island.alert else { return }
+        countdown.cancel()
+        island.alert = nil
+        if open, let url = alert.url { NSWorkspace.shared.open(url) }
+        let small = collapsed
+        swallowOrigin = small.frame(on: display).contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation : nil
+        render(small)
+        alertFinished(alert)
     }
 
     func select(music: Bool) {
@@ -119,7 +217,7 @@ import AtollCore
         guard expanded else { return }
         grace.cancel()
         let small = collapsed
-        swallowHover = small.frame(on: display).contains(NSEvent.mouseLocation)
+        swallowOrigin = small.frame(on: display).contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation : nil
         render(small)
         visibilityChanged()
         island.resetScroll()
@@ -144,13 +242,19 @@ import AtollCore
             render(.settings)
             return
         }
-        if expanded {
+        if case .inbox = island.surface {
+            render(island.unread.isEmpty ? home : .inbox(island.unread.count))
+        } else if expanded {
             render(
                 island.surface == .music && island.media.track != nil ? .music : .tasks(island.tasks.visible.count)
             )
         } else {
             render(collapsed)
         }
+    }
+
+    private var pointerInIsland: CGPoint {
+        island.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
     }
 
     var pointerInside: Bool {
@@ -160,7 +264,7 @@ import AtollCore
 
     func pointerLeft() {
         guard expanded else {
-            if !pointerInside { swallowHover = false }
+            if !pointerInside { swallowOrigin = nil }
             return
         }
         grace.leave(
@@ -170,20 +274,15 @@ import AtollCore
     }
 
     func routeScroll(_ event: NSEvent, global: Bool) -> Bool {
-        guard expanded, pointerInside, !island.scrubber.dragging else { return false }
-        if island.surface == .settings {
-            let delta =
-                abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
-                ? event.scrollingDeltaX : event.scrollingDeltaY
-            if let music = WheelGesture.exitSettings(
-                delta: delta, momentum: !event.momentumPhase.isEmpty,
-                available: island.media.track != nil)
-            {
-                select(music: music)
-                wheel.lock(after: event.timestamp)
-            }
-            return true
-        }
+        guard expanded, pointerInside else { return false }
+        return handleScroll(event, global: global)
+    }
+
+    func handleScroll(_ event: NSEvent, global: Bool) -> Bool {
+        guard expanded, !island.scrubber.dragging else { return false }
+        // Settings stay put under the wheel; leave them with the rail or the gear.
+        if island.surface == .settings { return true }
+        if case .inbox = island.surface { return false }
         let result = wheel.route(
             dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas && !event.phase.isEmpty,
@@ -215,7 +314,7 @@ import AtollCore
             if expanded && !pointerInside { pointerLeft() }
             return
         }
-        if !expanded && event.type == .leftMouseDown { swallowHover = false }
+        if !expanded && event.type == .leftMouseDown { swallowOrigin = nil }
         super.sendEvent(event)
         if expanded && [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type) && !pointerInside {
             pointerLeft()
@@ -284,19 +383,10 @@ import AtollCore
         let sameWidth = area.width == frame.width
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        position(page, in: area)
-        island.refresh(page)
-        if animate {
-            let spring = CASpringAnimation(keyPath: "path")
-            spring.mass = 1
-            spring.stiffness = 240
-            spring.damping = 27
-            spring.fromValue = sameWidth ? start ?? Self.path(old, in: area.width) : Self.path(old, in: area.width)
-            spring.toValue = silhouette.path
-            spring.duration = 0.56
-            silhouette.add(spring, forKey: "shape")
-            if area != finalSize {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.56) { [weak self] in
+        if animate && area != finalSize {
+            // Shrink the window only after the silhouette has settled, in the same frame as the layers.
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated {
                     guard let self, self.transitionID == ticket else { return }
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -304,6 +394,19 @@ import AtollCore
                     CATransaction.commit()
                 }
             }
+        }
+        position(page, in: area)
+        island.refresh(page)
+        if animate {
+            let spring = CASpringAnimation(keyPath: "path")
+            spring.mass = 1
+            spring.stiffness = 400
+            spring.damping = 32
+            spring.initialVelocity = 0
+            spring.fromValue = sameWidth ? start ?? Self.path(old, in: area.width) : Self.path(old, in: area.width)
+            spring.toValue = silhouette.path
+            spring.duration = Self.morphDuration
+            silhouette.add(spring, forKey: "shape")
         }
         CATransaction.commit()
     }

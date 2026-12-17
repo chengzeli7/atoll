@@ -49,10 +49,10 @@ import Testing
         grace.leave(inside: { inside }, held: { pressed }, collapse: { count += 1 })
     }
     leave()
-    try await Task.sleep(for: .milliseconds(100))
+    try await Task.sleep(for: .milliseconds(60))
     #expect(count == 0)
     grace.cancel()
-    try await Task.sleep(for: .milliseconds(280))
+    try await Task.sleep(for: .milliseconds(220))
     #expect(count == 0)
     pressed = true
     leave()
@@ -68,7 +68,7 @@ import Testing
     leave()
     await grace.pending?.value
     #expect(count == 1)
-    #expect(exit.duration(to: .now) >= .milliseconds(320))
+    #expect(exit.duration(to: .now) >= .milliseconds(180))
 }
 
 @MainActor @Test func contextControls() throws {

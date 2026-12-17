@@ -8,13 +8,8 @@ struct WheelGesture {
     private var lockedUntil = -Double.infinity
     private var startedAtTop = false
 
-    static func exitSettings(delta: CGFloat, momentum: Bool, available: Bool) -> Bool? {
-        guard !momentum, delta != 0 else { return nil }
-        return delta > 0 && available
-    }
-
     mutating func lock(after time: Double) {
-        lockedUntil = time + 0.52
+        lockedUntil = time + 0.24
         distance = 0
     }
 
@@ -59,12 +54,34 @@ struct WheelGesture {
         collapse: @escaping @MainActor () -> Void
     ) {
         guard pending == nil else { return }
-        let deadline = ContinuousClock.now.advanced(by: .milliseconds(320))
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(180))
         pending = Task { [weak self] in
             do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             guard !Task.isCancelled else { return }
             self?.pending = nil
             if !inside() && !held() { collapse() }
         }
+    }
+}
+
+/// One-shot timer for the interrupt capsule. Restarting replaces the previous deadline.
+@MainActor final class Countdown {
+    private(set) var pending: Task<Void, Never>?
+    var fire: () -> Void = {}
+
+    func start(_ delay: Duration) {
+        cancel()
+        let deadline = ContinuousClock.now.advanced(by: delay)
+        pending = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.pending = nil
+            self.fire()
+        }
+    }
+
+    func cancel() {
+        pending?.cancel()
+        pending = nil
     }
 }

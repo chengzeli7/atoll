@@ -22,7 +22,6 @@ import AppKit
     private let badge = CountBadge(frame: .zero)
     private let thumb = CALayer()
     let meter = Spectrum()
-    private var selected: Bool?
 
     init(settings: @escaping () -> Void, select: @escaping (Bool) -> Void) {
         musicButton = Control(CGRect(x: 11, y: 46, width: 36, height: 36), "音乐", hover: 0.06) { select(true) }
@@ -48,34 +47,59 @@ import AppKit
         fill(CGRect(x: 0, y: 26, width: 0.5, height: 120), 0, ink(0.1))
     }
 
+    enum Tab { case music, tasks, settings }
+    private(set) var selected: Tab?
+    static let switchDuration = 0.26
+
     func hide() {
         selected = nil
+        thumb.removeAllAnimations()
         meter.stop()
         isHidden = true
     }
 
-    func show(music: Bool, settings: Bool, available: Bool, playing: Bool, color: CGColor, urgent: Int, count: Int)
-    {
+    func frame(of tab: Tab) -> CGRect {
+        switch tab {
+        case .music: musicButton.frame
+        case .tasks: tasksButton.frame
+        case .settings: settingsButton.frame
+        }
+    }
+
+    var thumbFrame: CGRect { thumb.frame }
+    var thumbVisible: Bool { !thumb.isHidden }
+
+    /// `tab == nil` keeps the rail visible without a selection, e.g. on the unread page.
+    func show(tab: Tab?, available: Bool, playing: Bool, color: CGColor, urgent: Int, count: Int) {
         isHidden = false
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        thumb.isHidden = settings
+        let music = tab == .music
+        let settings = tab == .settings
+        thumb.isHidden = tab == nil
         settingsButton.icon("gearshape", size: 13, color: ink(settings ? 0.94 : 0.4))
-        settingsButton.layer?.backgroundColor = ink(settings ? 0.1 : 0).cgColor
         settingsButton.setAccessibilitySelected(settings)
-        if music != selected {
-            let destination = music ? musicButton.frame : tasksButton.frame
+        if let tab, tab != selected {
+            let destination = frame(of: tab)
             if selected != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let move = CABasicAnimation(keyPath: "position.y")
-                move.fromValue = thumb.presentation()?.position.y ?? thumb.position.y
-                move.toValue = destination.midY
-                move.duration = 0.56
-                move.timingFunction = CAMediaTimingFunction(controlPoints: 0.34, 1.22, 0.44, 1)
+                let current = thumb.presentation() ?? thumb
+                let position = CABasicAnimation(keyPath: "position")
+                position.fromValue = NSValue(point: current.position)
+                position.toValue = NSValue(point: CGPoint(x: destination.midX, y: destination.midY))
+                let bounds = CABasicAnimation(keyPath: "bounds")
+                bounds.fromValue = NSValue(rect: current.bounds)
+                bounds.toValue = NSValue(rect: CGRect(origin: .zero, size: destination.size))
+                let move = CAAnimationGroup()
+                move.animations = [position, bounds]
+                move.duration = Self.switchDuration
+                move.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.1, 0.4, 1)
                 thumb.add(move, forKey: "switch")
+            } else {
+                thumb.removeAnimation(forKey: "switch")
             }
             thumb.frame = destination
-            selected = music
+            selected = tab
         }
         musicButton.isEnabled = available
         if !music && available {
@@ -85,9 +109,9 @@ import AppKit
             meter.stop()
             musicButton.icon("music.note", size: 15, color: ink(music ? 1 : 0.38))
         }
-        tasksButton.icon("text.alignleft", size: 14, color: ink(music || settings ? 0.38 : 1))
+        tasksButton.icon("text.alignleft", size: 14, color: ink(tab == .tasks ? 1 : 0.38))
         musicButton.setAccessibilitySelected(music)
-        tasksButton.setAccessibilitySelected(!music && !settings)
+        tasksButton.setAccessibilitySelected(tab == .tasks)
         badge.isHidden = !music || count == 0
         badge.urgent = urgent > 0
         badge.count = urgent > 0 ? urgent : count

@@ -11,6 +11,10 @@ import OSLog
     private var watcher: DirectoryWatch?
     private var items: [Todo] = []
     private var deadline: Timer?
+    private var inbox = AlertInbox()
+    private let alertFile = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".atoll").appendingPathComponent(AlertFile.name)
+    private let alertWriter = DispatchQueue(label: "atoll.alerts", qos: .utility)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Logger(subsystem: "app.atoll.island", category: "startup").notice(
@@ -34,9 +38,14 @@ import OSLog
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll")
         do {
-            watcher = try DirectoryWatch(folder: folder) { [weak self] items in
-                DispatchQueue.main.async { self?.update(items) }
-            }
+            watcher = try DirectoryWatch(
+                folder: folder,
+                update: { [weak self] items in
+                    DispatchQueue.main.async { self?.update(items) }
+                },
+                alerts: { [weak self] list in
+                    DispatchQueue.main.async { self?.receive(list) }
+                })
         } catch { NSLog("Todo directory unavailable: %@", error.localizedDescription) }
         media.start()
     }
@@ -132,6 +141,35 @@ import OSLog
         scheduleDeadline()
     }
 
+    private func receive(_ list: [Alert]) {
+        purge(inbox.sync(list))
+        publishAlerts()
+    }
+
+    private func publishAlerts() {
+        panels.forEach { $0.setUnread(inbox.unread) }
+        presentNext()
+    }
+
+    /// Interrupts appear one at a time on the menu bar display, and only while the island is closed.
+    private func presentNext() {
+        guard let panel = panels.first, panel.canPresent, !panels.contains(where: { $0.expanded }),
+            let alert = inbox.takeInterrupt()
+        else { return }
+        panel.present(alert)
+    }
+
+    private func purge(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let file = alertFile
+        alertWriter.async {
+            do { try AlertFile.purge(ids, at: file) } catch {
+                Logger(subsystem: "app.atoll.island", category: "alerts").error(
+                    "Alert cleanup failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     private func scheduleDeadline() {
         guard panels.contains(where: { $0.expanded }) else { return }
         deadline?.invalidate()
@@ -150,13 +188,28 @@ import OSLog
     @objc private func rebuild() {
         for panel in panels {
             panel.collapse()
+            panel.finishAlert(open: false)
             panel.close()
         }
         panels = NSScreen.screens.map { screen in
             let panel = Panel(screen: screen, media: media, preferences: preferences)
             panel.willOpen = { [weak self] in self?.panels.forEach { $0.collapse() } }
-            panel.visibilityChanged = { [weak self] in self?.updateMonitors() }
+            panel.visibilityChanged = { [weak self] in
+                self?.updateMonitors()
+                self?.presentNext()
+            }
+            panel.alertFinished = { [weak self] alert in
+                self?.purge([alert.id])
+                // Let the capsule settle before the next one appears.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.presentNext() }
+            }
+            panel.unreadOpened = { [weak self, weak panel] alert in
+                guard let self, self.inbox.read(alert.id) != nil else { return }
+                self.purge([alert.id])
+                self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
+            }
             panel.setTasks(items)
+            panel.setUnread(inbox.unread)
             panel.orderFrontRegardless()
             return panel
         }

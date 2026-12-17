@@ -107,6 +107,35 @@ Drop any valid `.json` file into `~/.atoll/widgets/` to immediately render a nat
 
 ---
 
+## 3a. Alert Schema (`~/.atoll/alerts.json`)
+
+Short notices from Z3 Code, Feishu bridges or scripts. Atoll watches it with the same directory source as `todos.json`, so follow the atomic write rule. The file may hold one alert object, an array of alerts, or `{"alerts": [...]}`.
+
+```json
+[
+  {"id": "z3-run-42", "source": "z3", "priority": "interrupt", "title": "需要你拍板",
+   "summary": "Atoll 通知方案等你确认", "url": "https://example.com/run/42", "createdAt": "2026-12-17T03:50:00Z"},
+  {"id": "feishu-msg-9", "source": "feishu", "priority": "quiet", "title": "王五：周会纪要已更新",
+   "summary": "请在周四前补充", "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_x", "createdAt": 1797479400000}
+]
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `id` | yes | Unique per alert. Atoll never shows the same id twice in one session. |
+| `title` | yes | Short title. |
+| `source` | no | `z3` or `feishu` pick an icon. Other names get a neutral bell. |
+| `priority` | no | `interrupt` or `quiet`. Defaults to `quiet`. |
+| `summary` | no | One plain sentence. |
+| `url` | no | HTTP(S) with a host or an app deep link. `file`, `data`, `javascript` are dropped. |
+| `createdAt` | no | ISO 8601, Unix seconds or Unix milliseconds. Orders unread items. |
+
+- `interrupt`: the closed island widens into a capsule for 2.5 s. Hover pauses, leaving dismisses after 0.4 s, a click opens `url`. Interrupts older than 10 minutes are dropped without showing.
+- `quiet`: a bell with a count on the closed island. Clicking it lists unread alerts. Opening one removes it.
+- Atoll deletes shown or opened alerts from the file and keeps no read history. Producers may remove an entry to retract it.
+
+---
+
 ## 4. Universal Agent Onboarding (3 Integration Paths)
 
 Atoll provides a **one-click "Copy Agent Setup"** button inside Settings that copies a concise prompt containing:

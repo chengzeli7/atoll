@@ -35,13 +35,26 @@ open build/Atoll.app
 
 The build script acquires the local heavy-task guard itself. The first build downloads the pinned [mediaremote-adapter v0.9.1](https://github.com/ungive/mediaremote-adapter/tree/v0.9.1) source, checks its SHA-256, compiles it with Clang and includes the BSD license. No CMake or Xcode GUI is needed. For local builds the script reuses an Atoll-specific signing certificate in `~/Library/Application Support/Atoll/Signing`. Keep this private directory on the build machine. The PKCS#12 file relies on local filesystem permissions and is imported into a temporary keychain only for signing. No system trust settings are changed. Set `ATOLL_SIGNING_IDENTITY` to use an existing code-signing identity instead.
 
-Hover at the top center to expand. Move out for 320 ms to collapse, or click outside immediately. Click the right rail icons or swipe horizontally to switch pages. Scroll down from music to open tasks. After reaching the top of the list, pause and scroll up again to return to music. Global keyboard shortcuts are passive events subject to macOS accessibility permissions. The foreground app can also receive those keys.
+Hover at the top center to expand. Move out for 180 ms to collapse, or click outside immediately. Click the right rail icons or swipe horizontally to switch pages. Scroll down from music to open tasks. After reaching the top of the list, pause and scroll up again to return to music. Global keyboard shortcuts are passive events subject to macOS accessibility permissions. The foreground app can also receive those keys.
 
-Use the gear at the bottom of the rail for playback visibility, automatic pause and Accessibility status. The context menu shares the same visibility setting. Wheel gestures switch between music and tasks or leave settings. Atoll defaults to showing playback and atomically saves the setting as `showPlaybackWhenCollapsed` in `~/.atoll/config.json`. Automatic pause defaults to on and is stored as `pauseNetEaseForExternalMedia`. Other configuration keys are preserved.
+Use the gear at the bottom of the rail for playback visibility, automatic pause and Accessibility status. Click the gear again to return to the previous page. Collapsing the island always leaves settings. The context menu shares the same visibility setting. Wheel gestures switch between music and tasks and never leave settings. Atoll defaults to showing playback and atomically saves the setting as `showPlaybackWhenCollapsed` in `~/.atoll/config.json`. Automatic pause defaults to on and is stored as `pauseNetEaseForExternalMedia`. Other configuration keys are preserved.
 
 When another player starts, NetEase keeps the first slot. The second slot shows the system media source, which may identify the browser instead of the website. With automatic pause and Accessibility enabled, Atoll presses only the NetEase Pause menu item. Use the play control in the first slot to pause the active second source and resume NetEase. Closing a video does not resume music. Other transport commands are disabled on inactive sessions.
 
 The NetEase heart presses the running player's favorite menu item in the background and checks the result after 200 ms. The open music page refreshes the state every 1.75 seconds. An untrusted build shows a settings button inside the island. The same action is in the context menu. It reveals the running app in Finder and opens Accessibility settings. After migrating from an ad hoc build, remove the stale Atoll entry if necessary and drag the selected app into the list. Click the heart again to retry. Apple Music uses AppleScript and may request Automation permission. Other players need to advertise a favorite command.
+
+Z3 Code, Feishu bridges and scripts can drop notices into `~/.atoll/alerts.json`. Atoll watches the same folder as `todos.json`, without polling, so replace the file atomically (write a temporary file, then rename). The file holds one alert object, an array, or `{"alerts": [...]}`:
+
+```json
+[
+  {"id": "z3-run-42", "source": "z3", "priority": "interrupt", "title": "需要你拍板",
+   "summary": "Atoll 通知方案等你确认", "url": "https://example.com/run/42", "createdAt": "2026-12-17T03:50:00Z"},
+  {"id": "feishu-msg-9", "source": "feishu", "priority": "quiet", "title": "王五：周会纪要已更新",
+   "summary": "请在周四前补充", "url": "https://applink.feishu.cn/client/chat/open?openChatId=oc_x", "createdAt": 1797479400000}
+]
+```
+
+`id` and `title` are required. `priority` defaults to `quiet`. `createdAt` accepts ISO 8601 or Unix seconds or milliseconds. `url` accepts HTTP(S) links with a host and app deep links. File, data and script schemes are dropped. An `interrupt` alert briefly widens the closed island into a capsule for 2.5 seconds. Hover pauses it, leaving dismisses it after 0.4 seconds, and a click opens the link. A `quiet` alert only adds a small bell with a count on the closed island. Click the bell to list unread alerts. Opening one removes it. Atoll removes shown or opened alerts from the file and keeps no read history. Interrupts older than 10 minutes are dropped without showing. Removing an entry from the file retracts it.
 
 Run `Scripts/seed-demo-todos.sh` to add eight local examples only when the file is absent. The explicit `--force` flag replaces it. Phase 1 opens HTTP(S) links and app deep links on click. Shell actions, MCP, the standalone CLI and widgets are outside this build.
 

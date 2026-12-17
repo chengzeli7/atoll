@@ -1,0 +1,178 @@
+import Foundation
+
+/// A short-lived notice dropped into `~/.atoll/alerts.json` by Z3 Code, Feishu bridges or scripts.
+public struct Alert: Equatable, Sendable, Identifiable {
+    public enum Priority: String, Sendable {
+        case interrupt, quiet
+    }
+    public let id: String
+    /// Producer name, e.g. "z3" or "feishu". Unknown names are kept and get a neutral icon.
+    public let source: String
+    public let priority: Priority
+    public let title: String
+    public let summary: String
+    public let url: URL?
+    public let createdAt: Date?
+
+    public init(
+        id: String, source: String, priority: Priority, title: String, summary: String = "",
+        url: URL? = nil, createdAt: Date? = nil
+    ) {
+        self.id = id
+        self.source = source
+        self.priority = priority
+        self.title = title
+        self.summary = summary
+        self.url = url
+        self.createdAt = createdAt
+    }
+
+    /// Accepts web links with a host and app deep links. Local files and script schemes are refused.
+    public static func destination(_ text: String?) -> URL? {
+        guard let text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+            let scheme = url.scheme?.lowercased()
+        else { return nil }
+        if ["http", "https"].contains(scheme) { return url.host?.isEmpty == false ? url : nil }
+        return ["file", "data", "javascript", "x-apple.systempreferences"].contains(scheme) ? nil : url
+    }
+}
+
+public enum AlertFile {
+    public static let name = "alerts.json"
+
+    /// Decodes an array, a single alert object, or `{"alerts": [...]}`. Returns nil for unreadable JSON.
+    public static func decode(_ bytes: Data) -> [Alert]? {
+        guard let object = try? JSONSerialization.jsonObject(with: bytes) else { return nil }
+        var seen = Set<String>()
+        return rows(object).compactMap(alert).filter { seen.insert($0.id).inserted }
+    }
+
+    /// Removes consumed alerts from the file the producers write. Other entries and unknown keys stay untouched.
+    @discardableResult
+    public static func purge(_ ids: Set<String>, at file: URL) throws -> Bool {
+        guard !ids.isEmpty else { return false }
+        let data: Data
+        do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return false }
+        guard let object = try? JSONSerialization.jsonObject(with: data) else { return false }
+        func keep(_ row: Any) -> Bool {
+            guard let id = (row as? [String: Any])?["id"] as? String else { return true }
+            return !ids.contains(id.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let result: Any
+        switch object {
+        case let list as [Any]:
+            let kept = list.filter { keep($0) }
+            guard kept.count != list.count else { return false }
+            result = kept
+        case var document as [String: Any]:
+            if let list = document["alerts"] as? [Any] {
+                let kept = list.filter { keep($0) }
+                guard kept.count != list.count else { return false }
+                document["alerts"] = kept
+                result = document
+            } else if !keep(document) {
+                result = [Any]()
+            } else {
+                return false
+            }
+        default: return false
+        }
+        let output = try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
+        try output.write(to: file, options: .atomic)
+        return true
+    }
+
+    private static func rows(_ object: Any) -> [Any] {
+        switch object {
+        case let list as [Any]: list
+        case let document as [String: Any]:
+            (document["alerts"] as? [Any]) ?? (document["id"] != nil ? [document] : [])
+        default: []
+        }
+    }
+
+    private static func alert(_ row: Any) -> Alert? {
+        guard let row = row as? [String: Any],
+            let id = (row["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+            let title = (row["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty
+        else { return nil }
+        let source = (row["source"] as? String)?.lowercased() ?? ""
+        // Anything not explicitly interrupting stays quiet.
+        let priority = (row["priority"] as? String).flatMap { Alert.Priority(rawValue: $0.lowercased()) } ?? .quiet
+        let summary = (row["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Alert(
+            id: id, source: source, priority: priority, title: title, summary: summary,
+            url: Alert.destination(row["url"] as? String), createdAt: date(row["createdAt"]))
+    }
+
+    static func date(_ value: Any?) -> Date? {
+        switch value {
+        case let text as String:
+            if let date = try? Date(text, strategy: .iso8601) { return date }
+            if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) {
+                return date
+            }
+            return Double(text).flatMap { date(NSNumber(value: $0)) }
+        case let number as NSNumber:
+            let seconds = number.doubleValue
+            // Millisecond timestamps are common in JavaScript producers.
+            return Date(timeIntervalSince1970: seconds > 1e11 ? seconds / 1000 : seconds)
+        default: return nil
+        }
+    }
+}
+
+/// In-memory alert state. Nothing is kept after an alert has been shown or opened.
+public struct AlertInbox: Sendable {
+    /// Interrupts older than this are retired silently, e.g. after Atoll was not running.
+    public static let staleAfter: TimeInterval = 600
+    public private(set) var unread: [Alert] = []
+    public private(set) var pending: [Alert] = []
+    private var consumed = Set<String>()
+
+    public init() {}
+
+    /// Reconciles with the latest file contents and returns ids to purge from the file.
+    @discardableResult
+    public mutating func sync(_ incoming: [Alert], now: Date = .now) -> Set<String> {
+        var stale = Set<String>()
+        var quiet: [Alert] = []
+        var loud: [Alert] = []
+        for alert in incoming where !consumed.contains(alert.id) {
+            if alert.priority == .quiet {
+                quiet.append(alert)
+            } else if let created = alert.createdAt, now.timeIntervalSince(created) > Self.staleAfter {
+                consumed.insert(alert.id)
+                stale.insert(alert.id)
+            } else {
+                loud.append(alert)
+            }
+        }
+        let order = Dictionary(quiet.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        unread = quiet.sorted {
+            let a = $0.createdAt ?? .distantPast
+            let b = $1.createdAt ?? .distantPast
+            return a != b ? a > b : order[$0.id, default: 0] > order[$1.id, default: 0]
+        }
+        let queued = Set(pending.map(\.id))
+        pending = pending.filter { item in loud.contains { $0.id == item.id } }
+            + loud.filter { !queued.contains($0.id) }
+        return stale
+    }
+
+    /// Takes the next interrupt. It is consumed at once so a file reload cannot show it again.
+    public mutating func takeInterrupt() -> Alert? {
+        guard !pending.isEmpty else { return nil }
+        let alert = pending.removeFirst()
+        consumed.insert(alert.id)
+        return alert
+    }
+
+    /// Removes an unread alert for good.
+    @discardableResult
+    public mutating func read(_ id: String) -> Alert? {
+        guard let index = unread.firstIndex(where: { $0.id == id }) else { return nil }
+        consumed.insert(id)
+        return unread.remove(at: index)
+    }
+}

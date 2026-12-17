@@ -191,11 +191,3 @@ private func source(_ app: String, playing: Bool, item: String = "song") throws 
     media.resumePrimary()
     #expect(media.slots.dual)
 }
-
-@Test func wheelExitsButNeverEntersSettings() {
-    #expect(WheelGesture.exitSettings(delta: 1, momentum: false, available: true) == true)
-    #expect(WheelGesture.exitSettings(delta: -1, momentum: false, available: true) == false)
-    #expect(WheelGesture.exitSettings(delta: 1, momentum: false, available: false) == false)
-    #expect(WheelGesture.exitSettings(delta: 1, momentum: true, available: true) == nil)
-    #expect(WheelGesture.exitSettings(delta: 0, momentum: false, available: true) == nil)
-}
