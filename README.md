@@ -11,6 +11,10 @@ A whisper-quiet, zero-jitter Dynamic Island for **macOS 27+** — pairing a calm
 
 Built natively in Swift 6, SwiftUI, and AppKit via SwiftPM CLI — no Xcode GUI, no polling timers, and no bloat.
 
+<p align="center">
+  <img src="Assets/demo.gif" width="960" alt="Atoll demo: collapsed playback, an alert capsule, the music, agent task and settings pages, then a quiet unread bell">
+</p>
+
 ---
 
 ## Highlights

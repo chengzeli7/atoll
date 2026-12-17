@@ -11,6 +11,10 @@
 
 完全基于 Swift 6、SwiftUI 与 AppKit 纯 CLI（SwiftPM）构建，无需 Xcode GUI，零轮询定时器，无冗余杂项。
 
+<p align="center">
+  <img src="Assets/demo.gif" width="960" alt="Atoll 演示：收起态播放、轻提示胶囊、音乐 / Agent 任务 / 设置三页，最后收回并显示未读铃铛">
+</p>
+
 ---
 
 ## 核心特性
