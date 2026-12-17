@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ "${1:-}" != "--guarded" ]]; then
+if [[ "${1:-}" != "--guarded" && -x "$HOME/.local/bin/ze-heavy-guard" ]]; then
   exec "$HOME/.local/bin/ze-heavy-guard" -- /bin/bash Scripts/build-app.sh --guarded
 fi
 version=0.9.1
