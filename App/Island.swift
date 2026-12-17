@@ -205,9 +205,14 @@ import AtollCore
         priorLiked = liked
     }
 
-    private var accent: CGColor { media.artwork?.color ?? SpectrumColor.normalized(hue: 196) }
+    private var accent: CGColor { artwork?.color ?? SpectrumColor.normalized(hue: 196) }
+    /// Cover shown on the island; nil falls back to the dark default card.
+    var artwork: Artwork? { caption.placeholder ? nil : media.artwork }
+    var caption: Caption {
+        Caption(title: media.track?.title, artist: media.track?.artist, source: source, playing: playing)
+    }
     private var titleWidth: CGFloat {
-        let title = media.track?.title ?? ""
+        let title = caption.title
         return min(
             277,
             ceil(
@@ -301,7 +306,7 @@ import AtollCore
             cover.cornerRadius = music ? 16 : 5.5
             let scale: CGFloat = music && !playing ? 0.92 : 1
             cover.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
-            let image = media.artwork?.image
+            let image = artwork?.image
             if (cover.contents as AnyObject?) !== image {
                 if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     let fade = CATransition()
@@ -311,7 +316,7 @@ import AtollCore
                 }
                 cover.contents = image
             }
-            if music || page == .pill {
+            if (music && !caption.placeholder) || page == .pill {
                 let center = music ? CGPoint(x: 168 + titleWidth + 16, y: titleY + 12) : CGPoint(x: 218, y: 16)
                 wave.show(at: center, playing: playing, color: accent, mini: false)
             } else {
@@ -405,17 +410,19 @@ import AtollCore
                     weight: .medium)
             }
         case .music:
-            label(title, CGRect(x: 168, y: titleY, width: titleWidth + 1, height: 24), 18, weight: .semibold)
+            let caption = caption
+            label(
+                caption.title, CGRect(x: 168, y: titleY, width: titleWidth + 1, height: 24), 18,
+                color: caption.placeholder ? ink(0.86) : .white, weight: .semibold)
             if !media.favorites.needsAccess && !media.slots.dual {
-                let artist = media.track?.artist ?? ""
+                let artist = caption.artist
                 let width = min(
                     300,
                     ceil((artist as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width))
                 label(artist, CGRect(x: 168, y: titleY + 25, width: width, height: 18), 13, color: ink(0.50))
-                if !source.isEmpty && width < 238 {
+                if !caption.detail.isEmpty && width < 238 {
                     label(
-                        (artist.isEmpty ? "" : " · ") + source,
-                        CGRect(x: 168 + width, y: titleY + 25, width: 342 - width, height: 18), 13,
+                        caption.detail, CGRect(x: 168 + width, y: titleY + 25, width: 342 - width, height: 18), 13,
                         color: ink(0.30))
                 }
             }
@@ -436,12 +443,17 @@ import AtollCore
                     weight: .medium, alignment: .center)
             }
         }
-        if !cover.isHidden && media.artwork == nil {
-            fill(cover.frame, cover.cornerRadius, ink(0.12))
-            let symbol = NSImage(systemSymbolName: "music.note", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(paletteColors: [ink(0.56)]))
-            symbol?.draw(in: cover.frame.insetBy(dx: cover.frame.width * 0.25, dy: cover.frame.height * 0.25))
-        }
+        if !cover.isHidden && artwork == nil { drawDefaultCover(cover.frame, cover.cornerRadius) }
+    }
+
+    /// Quiet dark album card that blends into the black island instead of a bright empty tile.
+    private func drawDefaultCover(_ frame: CGRect, _ radius: CGFloat) {
+        let shape = NSBezierPath(roundedRect: frame, xRadius: radius, yRadius: radius)
+        let top = NSColor(srgbRed: 0x2A / 255, green: 0x2A / 255, blue: 0x2D / 255, alpha: 1)
+        let bottom = NSColor(srgbRed: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
+        // Flipped canvas: 90° runs from the top edge down.
+        NSGradient(starting: top, ending: bottom)?.draw(in: shape, angle: 90)
+        drawSymbol("music.note", center: CGPoint(x: frame.midX, y: frame.midY), size: frame.width * 0.3, color: ink(0.38))
     }
 
     private func drawUnreadMark() {
@@ -455,5 +467,30 @@ import AtollCore
         fill(rect.insetBy(dx: -1.5, dy: -1.5), 7.5, .black)
         fill(rect, 6, ink(0.94))
         label(text, rect, 8.5, color: .black, weight: .bold, alignment: .center, digits: true)
+    }
+}
+
+/// Text for the music page. Blank metadata never leaves an empty title or a dangling "·".
+struct Caption: Equatable {
+    let title: String
+    let artist: String
+    let detail: String
+    /// No usable song title: show the source as a calm default and hide the spectrum.
+    let placeholder: Bool
+
+    init(title: String?, artist: String?, source: String, playing: Bool) {
+        let name = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let singer = artist?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if name.isEmpty {
+            placeholder = true
+            self.title = source.isEmpty ? "音乐" : source
+            self.artist = playing ? "正在播放" : "暂无播放曲目"
+            detail = ""
+        } else {
+            placeholder = false
+            self.title = name
+            self.artist = singer
+            detail = source.isEmpty ? "" : (singer.isEmpty ? source : " · " + source)
+        }
     }
 }

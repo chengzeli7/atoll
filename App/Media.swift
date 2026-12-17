@@ -6,6 +6,8 @@ import Observation
 struct Artwork: Sendable {
     let image: CGImage
     let color: CGColor
+    /// NetEase sometimes ships a flat white or empty placeholder; the island draws its own card instead.
+    let blank: Bool
 
     init?(_ bytes: Data) {
         let options =
@@ -20,6 +22,40 @@ struct Artwork: Sendable {
         else { return nil }
         image = thumbnail
         color = SpectrumColor.accent(thumbnail)
+        blank = Self.isBlank(thumbnail)
+    }
+
+    /// Samples an 8×8 grid: near-white with almost no variance, or almost fully transparent, carries no cover.
+    static func isBlank(_ image: CGImage) -> Bool {
+        let side = 8
+        guard
+            let grid = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+            let pixels = grid.data?.assumingMemoryBound(to: UInt8.self)
+        else { return false }
+        grid.interpolationQuality = .medium
+        grid.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+        var opaque = 0
+        var sum = 0.0
+        var squares = 0.0
+        var spread = 0.0
+        for offset in stride(from: 0, to: side * side * 4, by: 4) where pixels[offset + 3] > 24 {
+            let alpha = Double(pixels[offset + 3])
+            let r = Double(pixels[offset]) / alpha
+            let g = Double(pixels[offset + 1]) / alpha
+            let b = Double(pixels[offset + 2]) / alpha
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            opaque += 1
+            sum += luma
+            squares += luma * luma
+            spread = max(spread, max(r, g, b) - min(r, g, b))
+        }
+        guard opaque > side * side / 20 else { return true }
+        let mean = sum / Double(opaque)
+        let variance = squares / Double(opaque) - mean * mean
+        return mean > 0.96 && variance < 0.0015 && spread < 0.08
     }
 }
 
@@ -73,7 +109,10 @@ struct Artwork: Sendable {
 @MainActor @Observable final class Media {
     private(set) var slots = MediaSources()
     var track: Track? { slots.current }
-    var artwork: Artwork? { slots.selected == .netEase ? primaryCover.artwork : otherCover.artwork }
+    var artwork: Artwork? {
+        let art = slots.selected == .netEase ? primaryCover.artwork : otherCover.artwork
+        return art?.blank == true ? nil : art
+    }
     var clock: Playback { slots.selected == .netEase ? primaryClock : otherClock }
     private let primaryCover = CoverCache()
     private let otherCover = CoverCache()

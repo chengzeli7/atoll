@@ -195,6 +195,11 @@ private func track(_ title: String, playing: Bool = true) throws -> Track {
             bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 256,
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
             bytesPerRow: 0, bitsPerPixel: 0))
+    // Opaque colored pixels: transparent or white frames now count as blank placeholder covers.
+    let pixels = try #require(bitmap.bitmapData)
+    for offset in stride(from: 0, to: bitmap.bytesPerRow * bitmap.pixelsHigh, by: 4) {
+        (pixels[offset], pixels[offset + 1], pixels[offset + 2], pixels[offset + 3]) = (40, 90, 160, 255)
+    }
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
     func song(_ title: String) throws -> Track {
         try JSONDecoder().decode(

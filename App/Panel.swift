@@ -135,8 +135,10 @@ import AtollCore
     }
 
     /// Music or tasks, whichever the user last chose and is still available.
-    private var home: Surface {
-        island.media.slots.anyPlaying && lastPageMusic ? .music : .tasks(island.tasks.visible.count)
+    /// A blank, idle music page never opens by itself; the rail still reaches the default card.
+    var home: Surface {
+        let music = island.media.slots.anyPlaying && !island.caption.placeholder
+        return music && lastPageMusic ? .music : .tasks(island.tasks.visible.count)
     }
 
     /// The gear toggles: a second click returns to the page that was open before settings.
