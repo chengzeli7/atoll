@@ -4,9 +4,8 @@ import OSLog
 
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     let media = Media(controlling: true)
-    private let preferences = Preferences(
-        folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll"))
-    private var panels: [Panel] = []
+    private let preferences: Preferences
+    private var panels: [Panel]
     private var monitors: [Any] = []
     private var watcher: DirectoryWatch?
     private var items: [Todo] = []
@@ -17,6 +16,22 @@ import OSLog
     private let alertWriter = DispatchQueue(label: "atoll.alerts", qos: .utility)
     private var pressureSource: DispatchSourceMemoryPressure?
     private var memoryPolicy = MemoryAlertPolicy()
+    private let sampler: SystemSampler
+    private let currentPressure: () -> MemoryPressure?
+    private(set) var memorySample: Task<Void, Never>?
+
+    init(
+        preferences: Preferences = Preferences(
+            folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll")),
+        panels: [Panel] = [], sampler: SystemSampler = SystemSampler(),
+        currentPressure: @escaping () -> MemoryPressure? = SystemProbe.pressure
+    ) {
+        self.preferences = preferences
+        self.panels = panels
+        self.sampler = sampler
+        self.currentPressure = currentPressure
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Logger(subsystem: "app.atoll.island", category: "startup").notice(
@@ -55,11 +70,11 @@ import OSLog
     }
 
     /// Kernel memory pressure events drive alerts; nothing polls while the island is idle.
-    private func watchMemory() {
+    func watchMemory() {
         guard preferences.memoryAlerts else {
             pressureSource?.cancel()
             pressureSource = nil
-            if inbox.retract(source: MemoryAlert.source) { publishAlerts() }
+            retractMemoryAlerts()
             return
         }
         guard pressureSource == nil else { return }
@@ -75,23 +90,47 @@ import OSLog
         pressureSource = source
     }
 
-    private func memoryChanged(_ pressure: MemoryPressure) {
+    private func retractMemoryAlerts() {
+        memorySample?.cancel()
+        memorySample = nil
+        let changed = inbox.retract(source: MemoryAlert.source)
+        // An interrupt leaves the inbox as soon as a panel takes it.
+        for panel in panels where panel.island.alert?.source == MemoryAlert.source {
+            panel.finishAlert(open: false)
+        }
+        if changed { publishAlerts() }
+    }
+
+    func memoryChanged(_ pressure: MemoryPressure) {
+        guard preferences.memoryAlerts, pressure != .normal else {
+            retractMemoryAlerts()
+            return
+        }
+        memorySample?.cancel()
+        memorySample = nil
         let free = SystemProbe.freePercent()
-        let decision = memoryPolicy.decide(pressure, freePercent: free)
+        // Only commit the cooldown if this sample actually produces a notification.
+        var candidate = memoryPolicy
+        let decision = candidate.decide(pressure, freePercent: free)
         Logger(subsystem: "app.atoll.island", category: "memory").notice(
             "Pressure \(pressure.text, privacy: .public) free \(free ?? -1, privacy: .public)%")
-        switch decision {
-        case .none: return
-        case .retract:
-            guard inbox.retract(source: MemoryAlert.source) else { return }
-        case .quiet, .interrupt:
-            guard
-                let alert = MemoryAlert.make(
-                    decision, freePercent: free, top: SystemProbe.topProcesses(limit: 1).first)
+        guard decision == .quiet || decision == .interrupt else { return }
+        memorySample = Task { [weak self, sampler] in
+            let top = await sampler.largestProcess()
+            guard let self, !Task.isCancelled else { return }
+            self.memorySample = nil
+            let latest = self.currentPressure()
+            guard self.preferences.memoryAlerts, latest != .normal else {
+                self.retractMemoryAlerts()
+                return
+            }
+            guard latest == pressure,
+                let alert = MemoryAlert.make(decision, freePercent: free, top: top)
             else { return }
-            inbox.post(alert)
+            self.memoryPolicy = candidate
+            self.inbox.post(alert)
+            self.publishAlerts()
         }
-        publishAlerts()
     }
 
     @objc private func applicationChanged(_ note: Notification) {
@@ -196,7 +235,7 @@ import OSLog
     }
 
     /// Interrupts appear one at a time on the menu bar display, and only while the island is closed.
-    private func presentNext() {
+    func presentNext() {
         guard let panel = panels.first, panel.canPresent, !panels.contains(where: { $0.expanded }),
             let alert = inbox.takeInterrupt()
         else { return }
@@ -263,6 +302,7 @@ import OSLog
         monitors.forEach { NSEvent.removeMonitor($0) }
         deadline?.invalidate()
         pressureSource?.cancel()
+        memorySample?.cancel()
         media.stop()
         watcher = nil
     }

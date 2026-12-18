@@ -96,27 +96,28 @@ import AtollCore
     }
 
     static func summary(_ s: SystemSnapshot) -> String {
-        var parts = [
-            "CPU \(SystemFormat.percent(s.cpu))", "内存 \(SystemFormat.pair(s.memoryUsed, s.memoryTotal))",
-            "内存压力\(s.pressure.text)", "空闲 \(s.freePercent.map { "\($0)%" } ?? SystemFormat.placeholder)",
+        let text = Values(s)
+        let parts = [
+            "CPU \(text.cpu)", "内存 \(text.memory)", "内存压力\(text.pressure)",
+            "空闲 \(s.freePercent.map { "\($0)%" } ?? SystemFormat.placeholder)",
+            "Swap \(text.swap)", "电池 \(text.battery)", "热状态\(text.thermal)",
         ]
-        if let battery = s.battery { parts.append("电池 \(battery.text)") }
-        parts.append("热状态\(s.thermal.text)")
         return "本机状态：" + parts.joined(separator: "，")
     }
 
     /// Text shown in each fixed slot, exposed so tests can check worst cases against the layout.
     struct Values: Equatable {
-        var cpu, memory, free, swap, disk, battery, thermal, uptime, top: String
+        var cpu, memory, pressure, free, swap, disk, battery, thermal, uptime, top: String
 
         init(_ s: SystemSnapshot?) {
             let dash = SystemFormat.placeholder
             cpu = SystemFormat.percent(s?.cpu)
             memory = s.map { $0.memoryTotal > 0 ? SystemFormat.pair($0.memoryUsed, $0.memoryTotal) : dash } ?? dash
+            pressure = s?.pressure?.text ?? dash
             free = s?.freePercent.map { "空闲 \($0)%" } ?? dash
             swap = s.map { SystemFormat.swap(used: $0.swapUsed, total: $0.swapTotal) } ?? dash
             disk = s?.diskFree.map { "可用 " + SystemFormat.bytes($0, decimal: true) } ?? dash
-            battery = s.map { $0.battery?.text ?? "无电池" } ?? dash
+            battery = s?.battery?.text ?? dash
             thermal = s?.thermal.text ?? dash
             uptime = s.map { SystemFormat.uptime($0.uptime) } ?? dash
             top = SystemFormat.top(s?.top ?? [])
@@ -148,16 +149,16 @@ import AtollCore
         meter(
             left, rows[1], "内存", fraction: s?.memoryFraction, tint: color(s?.strain ?? .calm), value: text.memory)
         name("压力", left, rows[2])
-        if let s {
+        if let pressure = s?.pressure {
             let dot: NSColor =
-                switch s.pressure {
+                switch pressure {
                 case .normal: .systemGreen
                 case .warning: amber
                 case .critical: .systemRed
                 }
             fill(CGRect(x: left + 44, y: rows[2] - 3, width: 6, height: 6), 3, dot)
-            label(s.pressure.text, CGRect(x: left + 56, y: rows[2] - 10, width: 60, height: 20), 12, color: ink(0.88))
         }
+        label(text.pressure, CGRect(x: left + 56, y: rows[2] - 10, width: 60, height: 20), 12, color: ink(0.88))
         let freeColor: NSColor =
             switch s?.freePercent.map({ MemoryStrain(pressure: .normal, freePercent: $0) }) {
             case .tight?: amber

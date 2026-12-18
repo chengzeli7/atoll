@@ -28,12 +28,8 @@ public struct CPUTicks: Equatable, Sendable {
 public enum MemoryPressure: Int, Sendable, CaseIterable {
     case normal = 1, warning = 2, critical = 4
 
-    public init(kernelLevel: Int) {
-        switch kernelLevel {
-        case 4: self = .critical
-        case 2: self = .warning
-        default: self = .normal
-        }
+    public init?(kernelLevel: Int) {
+        self.init(rawValue: kernelLevel)
     }
 
     /// Same wording as the Activity Monitor pressure graph.
@@ -161,9 +157,9 @@ public struct SystemSnapshot: Equatable, Sendable {
     public var memoryTotal: UInt64
     /// `kern.memorystatus_level`, the number `memory_pressure` prints as free percentage.
     public var freePercent: Int?
-    public var pressure: MemoryPressure
-    public var swapUsed: UInt64
-    public var swapTotal: UInt64
+    public var pressure: MemoryPressure?
+    public var swapUsed: UInt64?
+    public var swapTotal: UInt64?
     public var diskFree: UInt64?
     public var diskTotal: UInt64?
     public var battery: Battery?
@@ -173,7 +169,7 @@ public struct SystemSnapshot: Equatable, Sendable {
 
     public init(
         cpu: Double? = nil, memoryUsed: UInt64 = 0, memoryTotal: UInt64 = 0, freePercent: Int? = nil,
-        pressure: MemoryPressure = .normal, swapUsed: UInt64 = 0, swapTotal: UInt64 = 0, diskFree: UInt64? = nil,
+        pressure: MemoryPressure? = nil, swapUsed: UInt64? = nil, swapTotal: UInt64? = nil, diskFree: UInt64? = nil,
         diskTotal: UInt64? = nil, battery: Battery? = nil, thermal: ThermalLevel = .nominal,
         uptime: TimeInterval = 0, top: [ProcessUsage] = []
     ) {
@@ -192,7 +188,10 @@ public struct SystemSnapshot: Equatable, Sendable {
         self.top = top
     }
 
-    public var strain: MemoryStrain { MemoryStrain(pressure: pressure, freePercent: freePercent) }
+    public var strain: MemoryStrain? {
+        guard pressure != nil || freePercent != nil else { return nil }
+        return MemoryStrain(pressure: pressure ?? .normal, freePercent: freePercent)
+    }
     public var memoryFraction: Double? {
         memoryTotal > 0 ? min(1, Double(memoryUsed) / Double(memoryTotal)) : nil
     }
@@ -226,8 +225,9 @@ public enum SystemFormat {
         return "\(Int((min(1, max(0, fraction)) * 100).rounded()))%"
     }
 
-    public static func swap(used: UInt64, total: UInt64) -> String {
-        total == 0 && used == 0 ? "未使用" : pair(used, total)
+    public static func swap(used: UInt64?, total: UInt64?) -> String {
+        guard let used, let total else { return placeholder }
+        return total == 0 && used == 0 ? "未使用" : pair(used, total)
     }
 
     public static func uptime(_ seconds: TimeInterval) -> String {

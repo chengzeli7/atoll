@@ -63,7 +63,7 @@ private let mib: UInt64 = 1 << 20
     #expect(MemoryPressure(kernelLevel: 1) == .normal)
     #expect(MemoryPressure(kernelLevel: 2) == .warning)
     #expect(MemoryPressure(kernelLevel: 4) == .critical)
-    #expect(MemoryPressure(kernelLevel: 0) == .normal)
+    #expect(MemoryPressure(kernelLevel: 0) == nil)
     // The free percentage decides; 25% is the boundary for "tight".
     #expect(MemoryStrain(pressure: .warning, freePercent: 36) == .calm)
     #expect(MemoryStrain(pressure: .normal, freePercent: 25) == .calm)
@@ -384,4 +384,86 @@ private let mib: UInt64 = 1 << 20
         let image = try #require(rep.representation(using: .png, properties: [:]))
         try image.write(to: URL(fileURLWithPath: directory).appendingPathComponent(name + ".png"))
     }
+}
+
+@MainActor @Test func unknownProbeValuesStayUnknown() {
+    let empty = SystemSnapshot()
+    let values = SystemStatus.Values(empty)
+    #expect(values.swap == "—")
+    #expect(values.battery == "—")
+    #expect(SystemStatus.summary(empty).contains("内存压力—"))
+    #expect(SystemStatus.summary(empty).contains("内存 —"))
+    #expect(SystemStatus.Values(SystemSnapshot(swapUsed: 0, swapTotal: 0)).swap == "未使用")
+}
+
+@MainActor @Test(arguments: [true, false])
+func memoryRecoveryOrDisableClosesVisibleAndQueuedInterrupt(disable: Bool) async throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let prefs = Preferences(folder: folder)
+    let media = Media(favorites: Favorites(trusted: { false }))
+    let panel = Panel(screen: try #require(NSScreen.screens.first), media: media, preferences: prefs)
+    defer { panel.close() }
+    let app = AppDelegate(preferences: prefs, panels: [panel], sampler: SystemSampler { _ in [] },
+        currentPressure: { .critical })
+    prefs.changed = { [weak app] in app?.watchMemory() }
+    app.memoryChanged(.critical)
+    await app.memorySample?.value
+    #expect(panel.island.alert?.source == MemoryAlert.source)
+    panel.island.open()
+    if disable { try prefs.toggleMemoryAlerts() } else { app.memoryChanged(.normal) }
+    #expect(panel.island.alert == nil && panel.canPresent)
+
+    let other = Alert(id: "other", source: "feishu", priority: .interrupt, title: "other")
+    #expect(panel.present(other))
+    let nextPrefs = Preferences(folder: folder.appendingPathComponent("next"))
+    let next = AppDelegate(preferences: nextPrefs,
+        panels: [panel], sampler: SystemSampler { _ in [] }, currentPressure: { .critical })
+    nextPrefs.changed = { [weak next] in next?.watchMemory() }
+    next.memoryChanged(.critical)
+    await next.memorySample?.value
+    if disable {
+        try nextPrefs.toggleMemoryAlerts()
+    } else {
+        next.memoryChanged(.normal)
+    }
+    #expect(panel.island.alert == other)
+    panel.finishAlert(open: false)
+    next.presentNext()
+    #expect(panel.canPresent)
+}
+
+@MainActor @Test(arguments: ["recover", "disable", "event"])
+func pressureScanLeavesMainActorResponsiveAndDropsLateResults(change: String) async throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let prefs = Preferences(folder: folder)
+    let panel = Panel(screen: try #require(NSScreen.screens.first), media: Media(), preferences: prefs)
+    defer { panel.close() }
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let release = DispatchSemaphore(value: 0)
+    let sampler = SystemSampler { limit in
+        #expect(limit == 1)
+        #expect(!Thread.isMainThread)
+        signal.yield()
+        #expect(release.wait(timeout: .now() + 3) == .success)
+        return [ProcessUsage(name: "Example", bytes: gib)]
+    }
+    var pressure = MemoryPressure.critical
+    let app = AppDelegate(preferences: prefs, panels: [panel], sampler: sampler, currentPressure: { pressure })
+    app.memoryChanged(.critical)
+    let scan = try #require(app.memorySample)
+    var iterator = started.makeAsyncIterator()
+    _ = await iterator.next()
+    #expect(panel.canPresent)
+    switch change {
+    case "disable": try prefs.toggleMemoryAlerts()
+    case "event": app.memoryChanged(.normal)
+    default: pressure = .normal
+    }
+    release.signal()
+    await scan.value
+    #expect(panel.canPresent)
 }

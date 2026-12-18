@@ -43,12 +43,12 @@ public enum SystemProbe {
         sysctl("kern.memorystatus_level", Int32(0)).map(Int.init)
     }
 
-    public static func pressure() -> MemoryPressure {
-        MemoryPressure(kernelLevel: sysctl("kern.memorystatus_vm_pressure_level", Int32(0)).map(Int.init) ?? 1)
+    public static func pressure() -> MemoryPressure? {
+        sysctl("kern.memorystatus_vm_pressure_level", Int32(0)).flatMap { MemoryPressure(kernelLevel: Int($0)) }
     }
 
-    public static func swap() -> (used: UInt64, total: UInt64) {
-        guard let usage = sysctl("vm.swapusage", xsw_usage()) else { return (0, 0) }
+    public static func swap() -> (used: UInt64, total: UInt64)? {
+        guard let usage = sysctl("vm.swapusage", xsw_usage()) else { return nil }
         return (usage.xsu_used, usage.xsu_total)
     }
 
@@ -131,7 +131,7 @@ public enum SystemProbe {
     }
 }
 
-/// Builds snapshots off the main thread. Only the visible status page drives it.
+/// Serializes expensive process scans outside the main actor.
 public actor SystemSampler {
     private var previous: CPUTicks?
     private var disk: (free: UInt64, total: UInt64)?
@@ -139,7 +139,16 @@ public actor SystemSampler {
     /// Disk space changes slowly; refresh it every few samples.
     public static let diskEvery = 5
 
-    public init() {}
+    private let scan: @Sendable (Int) -> [ProcessUsage]
+
+    public init(scan: @escaping @Sendable (Int) -> [ProcessUsage] = SystemProbe.topProcesses) {
+        self.scan = scan
+    }
+
+    public func largestProcess() -> ProcessUsage? {
+        guard !Task.isCancelled else { return nil }
+        return scan(1).first
+    }
 
     /// Forgets the CPU baseline so the next visit never averages over the hidden period.
     public func reset() {
@@ -158,10 +167,10 @@ public actor SystemSampler {
         let swap = SystemProbe.swap()
         return SystemSnapshot(
             cpu: cpu, memoryUsed: memory?.used ?? 0, memoryTotal: memory?.total ?? 0,
-            freePercent: SystemProbe.freePercent(), pressure: SystemProbe.pressure(), swapUsed: swap.used,
-            swapTotal: swap.total, diskFree: disk?.free, diskTotal: disk?.total, battery: SystemProbe.battery(),
+            freePercent: SystemProbe.freePercent(), pressure: SystemProbe.pressure(), swapUsed: swap?.used,
+            swapTotal: swap?.total, diskFree: disk?.free, diskTotal: disk?.total, battery: SystemProbe.battery(),
             thermal: ThermalLevel(ProcessInfo.processInfo.thermalState), uptime: SystemProbe.uptime(),
-            top: processes > 0 ? SystemProbe.topProcesses(limit: processes) : [])
+            top: processes > 0 ? scan(processes) : [])
     }
 }
 
