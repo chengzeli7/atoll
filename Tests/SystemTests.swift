@@ -259,8 +259,10 @@ private let mib: UInt64 = 1 << 20
     let frame = panel.frame
     panel.island.pages.settingsButton.performClick(nil)
     let settings = panel.island.settings
-    #expect(settings.section == .general && settings.monitoring)
-    settings.systemTab.performClick(nil)
+    #expect(settings.systemTab.frame.maxX < settings.generalTab.frame.minX)
+    #expect(settings.systemTab.attributedTitle.string == "本机")
+    #expect(settings.generalTab.attributedTitle.string == "通用")
+    #expect(SystemStatus.interval == 2)
     let status = settings.status
     #expect(settings.section == .system)
     #expect(status.sampling && !status.isHidden)
@@ -273,6 +275,13 @@ private let mib: UInt64 = 1 << 20
     // Media updates re-render settings without restarting or duplicating the sampler.
     panel.refresh()
     #expect(status.sampling)
+    // Wait past the initial CPU baseline refresh for a regular two-second tick.
+    let first = try #require(status.snapshot).uptime
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while (status.snapshot?.uptime ?? 0) < first + 1.5 && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    #expect((status.snapshot?.uptime ?? 0) >= first + 1.5)
     // Leaving the page stops sampling at once.
     panel.select(music: false)
     #expect(!status.sampling && !settings.monitoring)
@@ -280,13 +289,22 @@ private let mib: UInt64 = 1 << 20
     #expect(settings.section == .system && status.sampling)
     panel.collapse()
     #expect(!status.sampling && !settings.monitoring)
-    // The gear reopens the last section; the general tab brings the switches back.
+    // Refresh preserves the current section, but each new visit opens machine status.
     panel.expand()
     panel.showSettings()
     #expect(status.sampling)
     settings.generalTab.performClick(nil)
     #expect(!status.sampling && status.isHidden && settings.monitoring)
     #expect(!settings.playback.isHidden && !settings.permission.isHidden)
+    panel.refresh()
+    #expect(settings.section == .general && !status.sampling)
+    panel.showSettings()
+    #expect(!settings.monitoring && !status.sampling)
+    panel.showSettings()
+    #expect(settings.section == .system && status.sampling && !settings.monitoring)
+    settings.generalTab.performClick(nil)
+    settings.systemTab.performClick(nil)
+    #expect(status.sampling && !settings.monitoring)
     // The alert switch persists with the other preferences.
     #expect(prefs.memoryAlerts)
     status.alerts.state = .off

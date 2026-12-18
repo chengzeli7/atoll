@@ -130,6 +130,7 @@ private func source(_ app: String, playing: Bool, item: String = "song") throws 
     panel.island.accessStatus = { granted }
     panel.island.pages.settingsButton.performClick(nil)
     let settings = panel.island.settings
+    settings.generalTab.performClick(nil)
     #expect(settings.monitoring)
     #expect(!settings.permission.isHidden)
     granted = true

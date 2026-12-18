@@ -95,6 +95,7 @@ import Testing
         if name == "video" { media.select(.temporary) }
         view.frame = CGRect(origin: .zero, size: page.size)
         view.refresh(page)
+        if name == "settings" { view.settings.select(.general) }
         view.layoutSubtreeIfNeeded()
         #expect(view.frame.size == page.size)
         #expect(view.scrubber.isHidden == (page != .music))

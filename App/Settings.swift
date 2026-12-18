@@ -2,7 +2,7 @@ import AppKit
 import AtollCore
 
 @MainActor final class Settings: Canvas {
-    enum Section { case general, system }
+    enum Section { case system, general }
     let playback = NSSwitch()
     let pause = NSSwitch()
     private let preferences: Preferences
@@ -12,8 +12,7 @@ import AtollCore
     private var timer: Timer?
     private var trusted = false
     private let check: () -> Bool
-    /// Kept across visits so the gear reopens the section that was last used.
-    private(set) var section = Section.general
+    private(set) var section = Section.system
     private var mountedStatus: SystemStatus?
     var monitoring: Bool { timer?.isValid == true }
     var status: SystemStatus {
@@ -35,14 +34,14 @@ import AtollCore
             CGRect(x: 396, y: 118, width: 94, height: 26), "定位当前应用并开启辅助功能",
             rest: 0.09, hover: 0.16, action: openAccess)
         var choose: (Section) -> Void = { _ in }
-        generalTab = Control(CGRect(x: 16, y: 7, width: 48, height: 24), "通用设置", hover: 0.06) { choose(.general) }
-        systemTab = Control(CGRect(x: 68, y: 7, width: 48, height: 24), "本机状态", hover: 0.06) { choose(.system) }
+        systemTab = Control(CGRect(x: 16, y: 7, width: 48, height: 24), "本机状态", hover: 0.06) { choose(.system) }
+        generalTab = Control(CGRect(x: 68, y: 7, width: 48, height: 24), "通用设置", hover: 0.06) { choose(.general) }
         super.init(frame: CGRect(x: 0, y: 0, width: 514, height: 172))
         wantsLayer = true
         // Only `show(true)` reveals the page, so nothing samples before it is on screen.
         isHidden = true
         choose = { [weak self] in self?.select($0) }
-        for tab in [generalTab, systemTab] {
+        for tab in [systemTab, generalTab] {
             tab.imagePosition = .noImage
             addSubview(tab)
         }
@@ -100,7 +99,7 @@ import AtollCore
     }
 
     private func styleTabs() {
-        for (tab, title, on) in [(generalTab, "通用", section == .general), (systemTab, "本机", section == .system)] {
+        for (tab, title, on) in [(systemTab, "本机", section == .system), (generalTab, "通用", section == .general)] {
             let style = NSMutableParagraphStyle()
             style.alignment = .center
             tab.attributedTitle = NSAttributedString(
@@ -114,6 +113,7 @@ import AtollCore
     }
 
     func show(_ visible: Bool) {
+        if visible && isHidden { select(.system) }
         isHidden = !visible
         let general = section == .general
         if !visible || !general {

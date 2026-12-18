@@ -57,8 +57,12 @@ import AtollCore
         guard timer == nil else { return }
         session += 1
         let tick = Timer(fire: Date(timeIntervalSinceNow: Self.firstDelay), interval: Self.interval, repeats: true) {
-            [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            [weak self] tick in
+            guard let self else {
+                tick.invalidate()
+                return
+            }
+            MainActor.assumeIsolated { self.refresh() }
         }
         RunLoop.main.add(tick, forMode: .common)
         timer = tick
@@ -68,8 +72,9 @@ import AtollCore
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        guard let timer else { return }
+        timer.invalidate()
+        self.timer = nil
         session += 1
         inFlight = false
         let sampler = sampler

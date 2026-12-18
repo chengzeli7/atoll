@@ -21,6 +21,11 @@ import AtollCore
         mountedScroll = view
         return view
     }
+    var scrollingTasks: TaskScroll? {
+        guard let view = mountedScroll, !view.isHidden,
+            view.rows.bounds.height > view.contentView.bounds.height else { return nil }
+        return view
+    }
     func resetScroll() { mountedScroll?.reset() }
     var hold: (Bool) -> Void = { _ in }
     var clicked: (Todo) -> Void = { _ in }
@@ -233,6 +238,7 @@ import AtollCore
                 || wasUnreadPage != unreadPage)
         let enteringList = list && (switchPages || !surface.expanded)
         let morph = page != surface && (page.expanded != surface.expanded || page.isAlert != surface.isAlert)
+        let previousTab = switchPages ? pages.selected : nil
         surface = page
         if page.expanded && !mounted { mountControls() }
         if mounted { updateControls(page, music: music) }
@@ -244,7 +250,7 @@ import AtollCore
         if switchPages && !reduced {
             let slide = CATransition()
             slide.type = .push
-            slide.subtype = music ? .fromBottom : .fromTop
+            slide.subtype = previousTab?.previous == pages.selected ? .fromBottom : .fromTop
             slide.duration = Self.pageDuration
             slide.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
             viewport.layer?.add(slide, forKey: "page")

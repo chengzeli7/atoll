@@ -51,10 +51,10 @@
 
 ## 4. Expanded Surface (572 × 172 pt)
 
-- Both pages share a fixed 58 pt rail on the right. Two 36 pt buttons stay in place while the selection moves 42 pt. The tasks button displays a count and highlights pending decisions. The music button shows a live three-bar spectrum on the tasks page.
+- Music, Tasks and Settings share a fixed 58 pt rail on the right. The tasks button displays a count and highlights pending decisions. The music button shows a live three-bar spectrum on the tasks page.
 - Music pairs a 124 pt cover on black with title, artist, source, scrubber, remaining time and transport controls. NetEase favorites use the background Accessibility menu. Apple Music uses AppleScript.
 - Tasks use 32 pt rows and an amber status dot for decisions. Freeze order under the pointer and while scrolling. The last 26 pt fade at the scroll boundary.
-- Scroll down from music to tasks. A gesture that started below the top can only return the list to the top. A new upward gesture can then switch to music. A 200 ms gap separates wheel gestures. Page changes lock further scrolling for 520 ms.
+- Scroll down through Music → Tasks → Settings → Music or up in reverse. A gesture that scrolls the task list stays with it through momentum. Start a new gesture at an edge to turn the page. Precise input needs 24 pt of movement. AppKit phases or a 200 ms gap separate gestures, with a 240 ms lock after a page turn.
 - Without playback, open tasks. During playback, remember the last page. Right-click to disable collapsed playback independently of expanded controls.
 
 ---
@@ -69,7 +69,7 @@ The gear opens a fixed-size settings page. Its permission check stops on exit. T
 
 ### Machine status (`Modules/System/`, `App/SystemStatus.swift`)
 
-Settings has two sections in its header, 通用 and 本机. The gear reopens whichever was used last during the session. The 本机 section shows CPU, memory used and total, kernel pressure with the `kern.memorystatus_level` free percentage (the number `memory_pressure` prints; below 25% is tight, below 10% critical), swap, boot volume space, battery, thermal state, uptime and the three apps with the largest physical footprint, grouped by their outermost `.app` bundle.
+Settings opens on 本机, followed by 通用. Refreshing the visible page preserves the selected section. The 本机 section shows CPU, memory used and total, kernel pressure with the `kern.memorystatus_level` free percentage (the number `memory_pressure` prints; below 25% is tight, below 10% critical), swap, boot volume space, battery, thermal state, uptime and the three apps with the largest physical footprint, grouped by their outermost `.app` bundle.
 
 - Sampling runs on a `SystemSampler` actor, first after 0.6 s, then every 2 s, only while the section is on screen. Leaving the page, switching section or collapsing invalidates the timer and drops any late result. One sample costs about 5–20 ms including the process scan; disk space refreshes every fifth sample.
 - Memory alerts come from `DispatchSource.makeMemoryPressureSource`, never a timer. `MemoryAlertPolicy` stays silent on kernel warnings with 25% or more free, posts a quiet alert below 25%, interrupts on critical pressure or below 10%, throttles each kind to once per 15 minutes and withdraws the quiet alert when pressure returns to normal. These alerts live only in `AlertInbox` memory with source `atoll`; `alerts.json` is never written for them. Opening one shows the status section.

@@ -47,7 +47,19 @@ import AppKit
         fill(CGRect(x: 0, y: 26, width: 0.5, height: 120), 0, ink(0.1))
     }
 
-    enum Tab { case music, tasks, settings }
+    enum Tab {
+        case music, tasks, settings
+
+        var next: Tab {
+            switch self {
+            case .music: .tasks
+            case .tasks: .settings
+            case .settings: .music
+            }
+        }
+
+        var previous: Tab { next.next }
+    }
     private(set) var selected: Tab?
     static let switchDuration = 0.26
 

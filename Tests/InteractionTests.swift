@@ -7,37 +7,72 @@ import Testing
 @Test func wheelDirectionsAndMomentum() {
     var wheel = WheelGesture()
     func roll(
-        _ x: Double, _ y: Double, _ time: Double, music: Bool = true, atTop: Bool = true,
-        precise: Bool = false, began: Bool = false, momentum: Bool = false
+        _ x: Double, _ y: Double, _ time: Double, page: PageSwitch.Tab = .music,
+        atTop: Bool = true, atBottom: Bool = true, precise: Bool = false,
+        began: Bool = false, momentum: Bool = false
     ) -> WheelGesture.Result {
         wheel.route(
-            dx: x, dy: y, precise: precise, atTop: atTop, momentum: momentum,
-            began: began, time: time, music: music)
+            dx: x, dy: y, precise: precise, atTop: atTop, atBottom: atBottom, momentum: momentum,
+            began: began, time: time, page: page, phased: precise)
     }
-    #expect(roll(0, 1, 0) == .consume)
-    #expect(roll(0, -1, 0.01) == .switchPage)
-    #expect(roll(0, 1, 0.05, music: false) == .consume)
-    #expect(roll(0, -1, 0.6, music: false) == .pass)
-    #expect(roll(0, 1, 0.8, music: false, atTop: false) == .pass)
-    #expect(roll(0, 1, 0.9, music: false) == .consume)
-    #expect(roll(0, 1, 1.05, music: false) == .consume)
-    #expect(roll(0, 1, 1.3, music: false) == .switchPage)
-    #expect(roll(0, 40, 2, precise: true, began: true) == .consume)
-    #expect(roll(-10, 2, 2.1, precise: true) == .consume)
-    #expect(roll(-14, 1, 2.2, precise: true) == .switchPage)
-    #expect(roll(-35, 1, 2.3, music: false, precise: true) == .consume)
-    #expect(roll(-28, 1, 3, music: false, precise: true, momentum: true) == .consume)
-    #expect(roll(1, 24, 3.4, music: false, atTop: false, precise: true, began: true) == .pass)
-    #expect(roll(0, 19, 3.5, music: false, precise: true, momentum: true) == .pass)
-    #expect(roll(24, -1, 4, music: false, precise: true, began: true) == .switchPage)
+    #expect(roll(0, -1, 0) == .switchPage(.tasks))
+    #expect(roll(0, 1, 0.05, page: .tasks) == .consume)
+    #expect(roll(0, -1, 0.6, page: .tasks, atBottom: false) == .pass)
+    #expect(roll(0, -1, 0.7, page: .tasks, atTop: false) == .pass)
+    #expect(roll(0, -1, 1, page: .tasks, atTop: false) == .switchPage(.settings))
+    #expect(roll(0, 1, 1.4, page: .tasks, atTop: false) == .pass)
+    #expect(roll(0, 1, 1.5, page: .tasks) == .pass)
+    #expect(roll(0, 1, 1.8, page: .tasks) == .switchPage(.music))
+    #expect(roll(-10, 2, 2.1, precise: true, began: true) == .consume)
+    #expect(roll(-14, 1, 2.2, precise: true) == .switchPage(.tasks))
+    #expect(roll(-35, 1, 2.3, page: .tasks, precise: true) == .consume)
+    #expect(roll(-28, 1, 3, page: .tasks, precise: true, momentum: true) == .consume)
+    #expect(roll(24, -1, 4, page: .tasks, precise: true, began: true) == .switchPage(.music))
+    #expect(roll(-30, 0, 5, page: .settings) == .consume)
+    #expect(roll(30, 0, 6, page: .settings) == .consume)
+}
+
+@Test func trackpadNeedsANewGestureAtTheListEdge() {
+    var wheel = WheelGesture()
+    func roll(
+        _ dy: Double, _ time: Double, bottom: Bool = true, began: Bool = false,
+        momentum: Bool = false, page: PageSwitch.Tab = .tasks
+    ) -> WheelGesture.Result {
+        wheel.route(
+            dx: 0, dy: dy, precise: true, atTop: false, atBottom: bottom, momentum: momentum,
+            began: began, time: time, page: page, phased: true)
+    }
+    #expect(roll(-32, 1, bottom: false, began: true) == .pass)
+    #expect(roll(-32, 1.5) == .pass)
+    #expect(roll(-50, 1.6, momentum: true) == .pass)
+    #expect(roll(-12, 1.7, began: true) == .consume)
+    #expect(roll(-11, 1.8) == .consume)
+    #expect(roll(-1, 1.9) == .switchPage(.settings))
+    // A long drag and its inertia cannot skip over settings after the animation.
+    #expect(roll(-60, 2.5, page: .settings) == .consume)
+    #expect(roll(-60, 2.6, momentum: true, page: .settings) == .consume)
+    #expect(roll(-24, 2.7, began: true, page: .settings) == .switchPage(.music))
+}
+
+@Test func trackpadDoesNotCombineDifferentDirections() {
+    var wheel = WheelGesture()
+    func roll(_ x: Double, _ y: Double, _ time: Double) -> WheelGesture.Result {
+        wheel.route(
+            dx: x, dy: y, precise: true, atTop: true, atBottom: true, momentum: false,
+            began: time == 1, time: time, page: .music, phased: true)
+    }
+    #expect(roll(-18, 0, 1) == .consume)
+    #expect(roll(0, -12, 1.1) == .consume)
+    #expect(roll(0, 15, 1.2) == .consume)
+    #expect(roll(0, 9, 1.3) == .switchPage(.settings))
 }
 
 @Test func freshWheelAtTopTurnsImmediately() {
     var wheel = WheelGesture()
     #expect(
         wheel.route(
-            dx: 0, dy: 1, precise: false, atTop: true, momentum: false, began: false,
-            time: 1, music: false) == .switchPage)
+            dx: 0, dy: 1, precise: false, atTop: true, atBottom: false, momentum: false, began: false,
+            time: 1, page: .tasks) == .switchPage(.music))
 }
 
 @MainActor @Test func exitDelayAndGuards() async throws {

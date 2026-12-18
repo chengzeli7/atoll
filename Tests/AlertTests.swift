@@ -58,7 +58,19 @@ private func scratch() -> URL {
     expectRail(panel, .music)
 }
 
-@MainActor @Test func wheelNeverLeavesSettings() throws {
+@MainActor private func wheelEvent(_ dy: Int32, at seconds: Double) throws -> NSEvent {
+    let cg = try #require(
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0))
+    cg.timestamp = UInt64(seconds * 1_000_000_000)
+    return try #require(NSEvent(cgEvent: cg))
+}
+
+@MainActor private func scroll(_ panel: Panel, _ dy: Int32, at seconds: Double) throws {
+    let event = try wheelEvent(dy, at: seconds)
+    #expect(panel.handleScroll(event, global: false))
+}
+
+@MainActor @Test func wheelCyclesThroughAllThreePagesInBothDirections() throws {
     let folder = scratch()
     defer { try? FileManager.default.removeItem(at: folder) }
     let (panel, _) = try playingPanel(folder)
@@ -67,15 +79,80 @@ private func scratch() -> URL {
         panel.close()
     }
     panel.expand()
-    panel.showSettings()
-    for (dx, dy) in [(0, 30), (0, -30), (30, 0), (-30, 0)] as [(Int32, Int32)] {
-        let cg = try #require(
-            CGEvent(
-                scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
-        let event = try #require(NSEvent(cgEvent: cg))
-        #expect(panel.handleScroll(event, global: false))
-        #expect(panel.island.surface == .settings)
+    let settings = panel.island.settings
+    try scroll(panel, -30, at: 1)
+    expectRail(panel, .tasks)
+    try scroll(panel, -30, at: 2)
+    expectRail(panel, .settings)
+    #expect(settings.section == .system && settings.status.sampling)
+    try scroll(panel, -30, at: 2.1)
+    expectRail(panel, .settings)
+    try scroll(panel, -30, at: 3)
+    expectRail(panel, .music)
+    #expect(!settings.status.sampling)
+    try scroll(panel, 30, at: 4)
+    expectRail(panel, .settings)
+    settings.generalTab.performClick(nil)
+    try scroll(panel, 30, at: 5)
+    expectRail(panel, .tasks)
+    #expect(!settings.monitoring && !settings.status.sampling)
+    try scroll(panel, 30, at: 6)
+    expectRail(panel, .music)
+}
+
+@MainActor @Test func longTaskListScrollsBeforePaging() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer {
+        panel.collapse()
+        panel.close()
     }
+    let tasks = try (1...12).map { id in
+        try JSONDecoder().decode(Todo.self, from: Data(#"{"id":"\#(id)","title":"Item","bucket":"waiting"}"#.utf8))
+    }
+    panel.setTasks(tasks)
+    panel.expand()
+    panel.select(music: false)
+    let list = try #require(panel.island.scrollingTasks)
+    // Move the real clip view directly. Synthetic wheel events have no window for live scrolling.
+    func move(to y: CGFloat) {
+        list.contentView.scroll(to: CGPoint(x: 0, y: y))
+        list.reflectScrolledClipView(list.contentView)
+    }
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1)) == .pass)
+    move(to: 30)
+    #expect(try panel.wheelAction(wheelEvent(30, at: 1.3)) == .pass)
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1.6)) == .pass)
+    move(to: list.rows.bounds.height - list.contentView.bounds.height)
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1.7)) == .pass)
+    expectRail(panel, .tasks)
+    try scroll(panel, -30, at: 2)
+    expectRail(panel, .settings)
+    panel.showSettings()
+    expectRail(panel, .tasks)
+    panel.setTasks(Array(tasks.prefix(1)))
+    try scroll(panel, -30, at: 3)
+    expectRail(panel, .settings)
+}
+
+@MainActor @Test func settingsCanScrollToMusicWithoutAMediaSession() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let panel = Panel(screen: try #require(NSScreen.screens.first), media: Media(), preferences: Preferences(folder: folder))
+    defer {
+        panel.collapse()
+        panel.close()
+    }
+    panel.expand()
+    panel.showSettings()
+    try scroll(panel, -30, at: 1)
+    panel.refresh()
+    expectRail(panel, .music)
+    #expect(panel.island.caption.placeholder && !panel.island.settings.status.sampling)
+    panel.collapse()
+    panel.expand()
+    expectRail(panel, .tasks)
 }
 
 @MainActor @Test func reopeningLeavesSettings() throws {
@@ -110,11 +187,12 @@ private func scratch() -> URL {
     #expect((0.28...0.32).contains(Panel.morphDuration))
     var wheel = WheelGesture()
     func roll(_ time: Double) -> WheelGesture.Result {
-        wheel.route(dx: 0, dy: -1, precise: false, atTop: true, momentum: false, began: true, time: time, music: true)
+        wheel.route(dx: 0, dy: -1, precise: false, atTop: true, atBottom: true, momentum: false,
+            began: true, time: time, page: .music)
     }
-    #expect(roll(1) == .switchPage)
+    #expect(roll(1) == .switchPage(.tasks))
     #expect(roll(1.2) == .consume)
-    #expect(roll(1.25) == .switchPage)
+    #expect(roll(1.25) == .switchPage(.tasks))
 }
 
 @MainActor @Test func interruptBurnsAfterShowing() async throws {
