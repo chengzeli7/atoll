@@ -152,33 +152,88 @@ private func scratch() -> URL {
     #expect(panel.island.caption.placeholder && !panel.island.settings.status.sampling)
     panel.collapse()
     panel.expand()
-    expectRail(panel, .tasks)
+    #expect(panel.island.surface == .music)
+    expectRail(panel, .music)
+    panel.refresh()
+    #expect(panel.island.surface == .music && panel.island.caption.placeholder)
 }
 
-@MainActor @Test func reopeningLeavesSettings() throws {
+@MainActor @Test func reopeningRemembersLastVisitedPage() throws {
     let folder = scratch()
     defer { try? FileManager.default.removeItem(at: folder) }
-    let (panel, _) = try playingPanel(folder)
+    let (panel, media) = try playingPanel(folder)
     defer {
         panel.collapse()
         panel.close()
     }
-    panel.expand()
-    panel.select(music: false)
-    panel.showSettings()
-    #expect(panel.island.surface == .settings)
-    panel.collapse()
-    #expect(panel.island.surface == .pill)
-    #expect(panel.island.pages.isHidden)
+    // Paused music stays on music across collapse and reopen.
+    media.accept(try JSONDecoder().decode(Track.self, from: Data(#"{"title":"Track","playing":false}"#.utf8)))
     panel.expand()
     #expect(panel.island.surface == .tasks(0))
-    expectRail(panel, .tasks)
-    panel.select(music: true)
-    panel.showSettings()
+    panel.island.pages.musicButton.performClick(nil)
+    #expect(panel.island.surface == .music)
     panel.collapse()
     panel.expand()
     #expect(panel.island.surface == .music)
     expectRail(panel, .music)
+    panel.refresh()
+    #expect(panel.island.surface == .music)
+
+    // Tasks stays on tasks across collapse and reopen even when music resumes.
+    panel.island.pages.tasksButton.performClick(nil)
+    #expect(panel.island.surface == .tasks(0))
+    panel.collapse()
+    media.accept(try JSONDecoder().decode(Track.self, from: Data(#"{"title":"Track","playing":true}"#.utf8)))
+    panel.expand()
+    #expect(panel.island.surface == .tasks(0))
+    expectRail(panel, .tasks)
+
+    // Settings stays on settings across collapse and reopen, defaulting to machine status.
+    panel.island.pages.settingsButton.performClick(nil)
+    #expect(panel.island.surface == .settings)
+    let settings = panel.island.settings
+    settings.generalTab.performClick(nil)
+    #expect(settings.section == .general && !settings.status.sampling)
+    panel.collapse()
+    #expect(panel.island.surface == .pill)
+    #expect(panel.island.pages.isHidden && !settings.monitoring && !settings.status.sampling)
+    panel.expand()
+    #expect(panel.island.surface == .settings)
+    expectRail(panel, .settings)
+    #expect(settings.section == .system && settings.status.sampling)
+    // Clicking the gear again still returns to the page open before settings.
+    panel.island.pages.settingsButton.performClick(nil)
+    #expect(panel.island.surface == .tasks(0))
+    expectRail(panel, .tasks)
+
+    // Wheel-scrolling into settings also remembers settings.
+    try scroll(panel, -30, at: 1)
+    #expect(panel.island.surface == .settings)
+    panel.collapse()
+    panel.expand()
+    #expect(panel.island.surface == .settings && settings.section == .system && settings.status.sampling)
+
+    // Special entries (inbox and status) still open their targets without clobbering lastPage.
+    panel.island.pages.tasksButton.performClick(nil)
+    #expect(panel.island.surface == .tasks(0))
+    panel.collapse()
+    panel.setUnread([Alert(id: "u1", source: "feishu", priority: .quiet, title: "未读消息")])
+    panel.expand(inbox: true)
+    #expect(panel.island.surface == .inbox(1))
+    panel.collapse()
+    panel.expand()
+    #expect(panel.island.surface == .tasks(0))
+    panel.collapse()
+    panel.expand(status: true)
+    #expect(panel.island.surface == .settings && settings.section == .system && settings.status.sampling)
+    panel.island.pages.settingsButton.performClick(nil)
+    #expect(panel.island.surface == .tasks(0))
+    panel.collapse()
+    panel.expand(status: true)
+    #expect(panel.island.surface == .settings)
+    panel.collapse()
+    panel.expand()
+    #expect(panel.island.surface == .tasks(0))
 }
 
 @MainActor @Test func motionTimingsStayCrisp() {

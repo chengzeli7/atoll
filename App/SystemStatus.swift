@@ -5,16 +5,16 @@ import AtollCore
 @MainActor final class SystemStatus: Canvas {
     let alerts = NSSwitch()
     private let preferences: Preferences
-    private let sampler = SystemSampler()
+    private let sampler: SystemSampler
     private var timer: Timer?
     private var inFlight = false
     /// Bumped on every start and stop so a late sample from a hidden page is dropped.
     private var session = 0
     private(set) var snapshot: SystemSnapshot?
-    var sampling: Bool { timer?.isValid == true }
+    private(set) var sampling = false
     static let interval: TimeInterval = 2
-    /// The first refresh comes quickly so CPU has a baseline shortly after the page opens.
-    static let firstDelay: TimeInterval = 0.6
+    /// The first refresh comes quickly so CPU has a fresh delta shortly after the page opens.
+    static let firstDelay: TimeInterval = 0.2
 
     static let columns: [CGFloat] = [26, 272]
     static let columnWidth: CGFloat = 218
@@ -24,8 +24,9 @@ import AtollCore
     static let barValueWidth: CGFloat = 98
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
 
-    init(_ preferences: Preferences) {
+    init(_ preferences: Preferences, sampler: SystemSampler = SystemSampler()) {
         self.preferences = preferences
+        self.sampler = sampler
         super.init(frame: CGRect(x: 0, y: 0, width: 514, height: 172))
         alerts.controlSize = .mini
         alerts.sizeToFit()
@@ -54,8 +55,24 @@ import AtollCore
 
     func start() {
         update()
-        guard timer == nil else { return }
+        guard !sampling else { return }
+        sampling = true
         session += 1
+        // Keep any previous CPU reading on screen while a fresh baseline and delta are collected.
+        refresh(reset: true)
+    }
+
+    func stop() {
+        guard sampling else { return }
+        sampling = false
+        timer?.invalidate()
+        timer = nil
+        session += 1
+        inFlight = false
+    }
+
+    private func schedule() {
+        guard sampling, timer == nil else { return }
         let tick = Timer(fire: Date(timeIntervalSinceNow: Self.firstDelay), interval: Self.interval, repeats: true) {
             [weak self] tick in
             guard let self else {
@@ -66,37 +83,28 @@ import AtollCore
         }
         RunLoop.main.add(tick, forMode: .common)
         timer = tick
-        // Keep the last values but drop the stale CPU reading until a fresh delta exists.
-        snapshot?.cpu = nil
-        refresh()
     }
 
-    func stop() {
-        guard let timer else { return }
-        timer.invalidate()
-        self.timer = nil
-        session += 1
-        inFlight = false
-        let sampler = sampler
-        Task { await sampler.reset() }
-    }
-
-    private func refresh() {
+    private func refresh(reset: Bool = false) {
         guard !inFlight else { return }
         inFlight = true
         let ticket = session
         let sampler = sampler
         Task { [weak self] in
+            if reset { await sampler.reset() }
             let next = await sampler.sample()
             guard let self, self.session == ticket else { return }
             self.inFlight = false
             self.apply(next)
+            if reset { self.schedule() }
         }
     }
 
     func apply(_ next: SystemSnapshot) {
-        snapshot = next
-        setAccessibilityLabel(Self.summary(next))
+        var merged = next
+        if merged.cpu == nil { merged.cpu = snapshot?.cpu }
+        snapshot = merged
+        setAccessibilityLabel(Self.summary(merged))
         needsDisplay = true
     }
 

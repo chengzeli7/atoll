@@ -140,9 +140,14 @@ public actor SystemSampler {
     public static let diskEvery = 5
 
     private let scan: @Sendable (Int) -> [ProcessUsage]
+    private let ticks: @Sendable () -> CPUTicks?
 
-    public init(scan: @escaping @Sendable (Int) -> [ProcessUsage] = SystemProbe.topProcesses) {
+    public init(
+        scan: @escaping @Sendable (Int) -> [ProcessUsage] = SystemProbe.topProcesses,
+        ticks: @escaping @Sendable () -> CPUTicks? = SystemProbe.cpuTicks
+    ) {
         self.scan = scan
+        self.ticks = ticks
     }
 
     public func largestProcess() -> ProcessUsage? {
@@ -157,7 +162,7 @@ public actor SystemSampler {
     }
 
     public func sample(processes: Int = 3) -> SystemSnapshot {
-        let ticks = SystemProbe.cpuTicks()
+        let ticks = self.ticks()
         let cpu = both(previous, ticks).flatMap { CPUTicks.usage(from: $0, to: $1) }
         // Idle cores may not tick between close samples; keep the baseline until a delta exists.
         if cpu != nil || previous == nil { previous = ticks }

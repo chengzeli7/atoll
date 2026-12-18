@@ -20,7 +20,7 @@ import AtollCore
     private var transitionID = 0
     /// Pointer location when the island collapsed under it. Hover reopens only after the pointer moves.
     private var swallowOrigin: CGPoint?
-    private var beforeSettings = Surface.music
+    private var beforeSettings = Surface.tasks(0)
     private let countdown = Countdown()
     var alertDwell: Duration = .milliseconds(2500)
     var alertFinished: (Alert) -> Void = { _ in }
@@ -28,7 +28,7 @@ import AtollCore
     static let morphDuration = 0.3
     private var wheel = WheelGesture()
     private let grace = ExitGrace()
-    private var lastPageMusic = true
+    private var lastPage: PageSwitch.Tab?
     private var showingEmptyMusic = false
     var visibilityChanged: () -> Void = {}
     var willOpen: () -> Void = {}
@@ -134,10 +134,17 @@ import AtollCore
         island.tasks.frozen = false
         if status {
             island.settings.select(.system)
-            beforeSettings = home
+            if home != .settings { beforeSettings = home }
             render(.settings)
+        } else if inbox && !island.unread.isEmpty {
+            render(.inbox(island.unread.count))
         } else {
-            render(inbox && !island.unread.isEmpty ? .inbox(island.unread.count) : home)
+            let destination = home
+            if destination == .music {
+                showingEmptyMusic = island.media.track == nil
+                lastPage = .music
+            }
+            render(destination)
         }
         visibilityChanged()
     }
@@ -149,21 +156,27 @@ import AtollCore
         if island.surface == .settings {
             island.settings.select(.system)
         } else {
-            enterSettings()
+            enterSettings(remember: false)
         }
     }
 
-    private func enterSettings() {
+    private func enterSettings(remember: Bool = true) {
         beforeSettings = island.surface
+        if remember { lastPage = .settings }
         render(.settings)
         island.resetScroll()
     }
 
-    /// Music or tasks, whichever the user last chose and is still available.
-    /// A blank, idle music page never opens by itself; the rail still reaches the default card.
+    /// Last page the user stayed on; before an explicit visit, active playback opens music.
     var home: Surface {
-        let music = island.media.slots.anyPlaying && !island.caption.placeholder
-        return music && lastPageMusic ? .music : .tasks(island.tasks.visible.count)
+        switch lastPage {
+        case .music: .music
+        case .tasks: .tasks(island.tasks.visible.count)
+        case .settings: .settings
+        case nil:
+            island.media.slots.anyPlaying && !island.caption.placeholder
+                ? .music : .tasks(island.tasks.visible.count)
+        }
     }
 
     /// The gear toggles: a second click returns to the page that was open before settings.
@@ -172,7 +185,7 @@ import AtollCore
         wheel = WheelGesture()
         if island.surface == .settings {
             switch beforeSettings {
-            case .music where island.media.track != nil || showingEmptyMusic: select(music: true, allowEmpty: true)
+            case .music: select(music: true, allowEmpty: true)
             case .inbox where !island.unread.isEmpty: render(.inbox(island.unread.count))
             default: select(music: false)
             }
@@ -241,7 +254,7 @@ import AtollCore
         guard expanded, !music || allowEmpty || island.media.track != nil else { return }
         // A deliberate visit can show the placeholder even with no media session.
         showingEmptyMusic = music && island.media.track == nil
-        lastPageMusic = music
+        lastPage = music ? .music : .tasks
         render(music ? .music : .tasks(island.tasks.visible.count))
         if music { island.resetScroll() }
     }
@@ -277,7 +290,13 @@ import AtollCore
             return
         }
         if case .inbox = island.surface {
-            render(island.unread.isEmpty ? home : .inbox(island.unread.count))
+            if island.unread.isEmpty {
+                let destination = home
+                if destination == .music { showingEmptyMusic = island.media.track == nil }
+                render(destination)
+            } else {
+                render(.inbox(island.unread.count))
+            }
         } else if expanded {
             render(
                 island.surface == .music && (island.media.track != nil || showingEmptyMusic)

@@ -289,15 +289,19 @@ private let mib: UInt64 = 1 << 20
     #expect(settings.section == .system && status.sampling)
     panel.collapse()
     #expect(!status.sampling && !settings.monitoring)
-    // Refresh preserves the current section, but each new visit opens machine status.
+    // Reopening returns to settings on machine status and restarts sampling.
     panel.expand()
-    panel.showSettings()
-    #expect(status.sampling)
+    #expect(panel.island.surface == .settings && settings.section == .system && status.sampling)
     settings.generalTab.performClick(nil)
     #expect(!status.sampling && status.isHidden && settings.monitoring)
     #expect(!settings.playback.isHidden && !settings.permission.isHidden)
     panel.refresh()
     #expect(settings.section == .general && !status.sampling)
+    panel.collapse()
+    #expect(!settings.monitoring && !status.sampling)
+    panel.expand()
+    #expect(panel.island.surface == .settings && settings.section == .system && status.sampling && !settings.monitoring)
+    settings.generalTab.performClick(nil)
     panel.showSettings()
     #expect(!settings.monitoring && !status.sampling)
     panel.showSettings()
@@ -484,4 +488,84 @@ func pressureScanLeavesMainActorResponsiveAndDropsLateResults(change: String) as
     release.signal()
     await scan.value
     #expect(panel.canPresent)
+}
+
+@MainActor @Test func cpuPreservesLastValueAcrossRestartWithoutZeroFlash() async throws {
+    _ = NSApplication.shared
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let prefs = Preferences(folder: folder)
+    let sequence = [
+        CPUTicks(user: 100, system: 0, idle: 100, nice: 0),
+        CPUTicks(user: 150, system: 0, idle: 150, nice: 0),  // 50%
+        CPUTicks(user: 400, system: 0, idle: 600, nice: 0),  // fresh baseline after restart
+        CPUTicks(user: 425, system: 0, idle: 675, nice: 0),  // 25%
+    ]
+    let lock = NSLock()
+    nonisolated(unsafe) var reads = 0
+    let sampler = SystemSampler(
+        scan: { _ in [] },
+        ticks: {
+            lock.lock()
+            defer { lock.unlock() }
+            let index = min(reads, sequence.count - 1)
+            reads += 1
+            return sequence[index]
+        })
+    let status = SystemStatus(prefs, sampler: sampler)
+    defer { status.stop() }
+    #expect(SystemStatus.firstDelay == 0.2)
+    #expect(SystemStatus.interval == 2)
+    // Cold start has no historical CPU yet and shows placeholder.
+    #expect(status.snapshot == nil)
+    #expect(SystemStatus.Values(status.snapshot).cpu == "—")
+
+    status.start()
+    let waitFirst = ContinuousClock.now.advanced(by: .seconds(2))
+    while status.snapshot == nil && ContinuousClock.now < waitFirst {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    // Cold-start baseline sample leaves CPU as placeholder until the first delta arrives.
+    #expect(status.snapshot != nil)
+    #expect(status.snapshot?.cpu == nil)
+    #expect(SystemStatus.Values(status.snapshot).cpu == "—")
+
+    let waitInitialCPU = ContinuousClock.now.advanced(by: .seconds(2))
+    while status.snapshot?.cpu == nil && ContinuousClock.now < waitInitialCPU {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let firstCPU = try #require(status.snapshot?.cpu)
+    #expect(abs(firstCPU - 0.5) < 1e-9)
+    #expect(SystemStatus.Values(status.snapshot).cpu == "50%")
+
+    // Leaving and re-entering must keep the previous CPU until the ~200ms fresh delta arrives.
+    status.stop()
+    #expect(!status.sampling)
+    #expect(status.snapshot?.cpu == firstCPU)
+
+    let restarted = ContinuousClock.now
+    status.start()
+    #expect(status.sampling)
+    #expect(status.snapshot?.cpu == firstCPU)
+
+    let waitBaseline = ContinuousClock.now.advanced(by: .seconds(1))
+    while ContinuousClock.now < waitBaseline {
+        let count = lock.withLock { reads }
+        if count >= 3 { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    // Even after the post-reset baseline sample returns cpu == nil, snapshot.cpu stays at 50%.
+    try await Task.sleep(for: .milliseconds(30))
+    let kept = try #require(status.snapshot?.cpu)
+    #expect(abs(kept - 0.5) < 1e-9)
+    #expect(SystemStatus.Values(status.snapshot).cpu == "50%")
+
+    let waitFresh = ContinuousClock.now.advanced(by: .seconds(2))
+    while abs((status.snapshot?.cpu ?? 0) - 0.5) < 1e-9 && ContinuousClock.now < waitFresh {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let fresh = try #require(status.snapshot?.cpu)
+    #expect(abs(fresh - 0.25) < 1e-9)
+    #expect(SystemStatus.Values(status.snapshot).cpu == "25%")
+    #expect(restarted.duration(to: .now) < .seconds(1))
 }
