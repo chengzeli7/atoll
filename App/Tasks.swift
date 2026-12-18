@@ -94,7 +94,7 @@ import AtollCore
             let hot = hover == i
             let y = CGFloat(i * 32)
             func box(_ x: CGFloat, _ width: CGFloat) -> CGRect { CGRect(x: x, y: y, width: width, height: 32) }
-            if hot { fill(box(0, 490), 9, ink(0.07)) }
+            if hot { fill(box(0, TaskRowLayout.width), 9, ink(0.07)) }
             if item.bucket == .working {
                 let arc = NSBezierPath()
                 arc.appendArc(withCenter: CGPoint(x: 13, y: y + 16), radius: 4.25, startAngle: 0, endAngle: 360)
@@ -112,18 +112,26 @@ import AtollCore
             if let due = item.dueAt, item.imminent(.now) {
                 status = due < .now ? "已逾期" : "\(Int(ceil(due.timeIntervalSinceNow / 60))) 分钟"
             }
-            let right: CGFloat = 478
-            let statusWidth = max(52.0, min(92.0, Double(status.count) * 11.0))
-            let sourceWidth = item.source == nil ? 0.0 : 86.0
+            let row = TaskRowLayout(
+                status: status, source: item.source,
+                statusWidth: { Typeface.width($0, font: Typeface.taskStatus) },
+                sourceWidth: { Typeface.width($0, font: Typeface.taskSource) })
+            func slot(_ rect: CGRect) -> CGRect {
+                CGRect(x: rect.minX, y: y + rect.minY, width: rect.width, height: rect.height)
+            }
             label(
-                item.title, box(29, right - 51 - statusWidth - sourceWidth), 13,
+                item.title, slot(row.title), TaskRowLayout.titleFontSize,
                 color: urgent ? .white : ink(0.86), weight: urgent ? .medium : .regular)
-            label(
-                item.source ?? "", box(right - 11 - statusWidth - sourceWidth, sourceWidth), 11,
-                color: ink(0.30), alignment: .right)
-            label(
-                status, box(right - statusWidth, statusWidth), 11,
-                color: urgent ? amber : ink(0.46), alignment: .right, digits: true)
+            if let source = row.source {
+                label(
+                    item.source ?? "", slot(source), TaskRowLayout.detailFontSize,
+                    color: ink(0.30), alignment: .right)
+            }
+            if let statusBox = row.status {
+                label(
+                    status, slot(statusBox), TaskRowLayout.detailFontSize,
+                    color: urgent ? amber : ink(0.46), alignment: .right, digits: true)
+            }
         }
     }
 }

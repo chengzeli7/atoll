@@ -5,6 +5,23 @@ let amber = NSColor(srgbRed: 245 / 255, green: 179 / 255, blue: 61 / 255, alpha:
 
 @MainActor func ink(_ alpha: CGFloat) -> NSColor { .white.withAlphaComponent(alpha) }
 
+/// The exact fonts and text widths used when drawing island labels.
+@MainActor enum Typeface {
+    static func font(_ size: CGFloat, weight: NSFont.Weight = .regular, digits: Bool = false) -> NSFont {
+        digits
+            ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
+            : NSFont.systemFont(ofSize: size, weight: weight)
+    }
+
+    static func width(_ text: String, font: NSFont) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        return ceil((text as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    static let taskStatus = font(TaskRowLayout.detailFontSize, digits: true)
+    static let taskSource = font(TaskRowLayout.detailFontSize)
+}
+
 @MainActor class Canvas: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -16,10 +33,7 @@ let amber = NSColor(srgbRed: 245 / 255, green: 179 / 255, blue: 61 / 255, alpha:
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         style.alignment = alignment
-        let font =
-            digits
-            ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
-            : NSFont.systemFont(ofSize: size, weight: weight)
+        let font = Typeface.font(size, weight: weight, digits: digits)
         let height = ceil(font.ascender - font.descender + font.leading)
         let rect = CGRect(x: box.minX, y: box.midY - height / 2, width: box.width, height: height)
         text.draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
