@@ -32,10 +32,11 @@ Built natively in Swift 6 and AppKit via SwiftPM CLI — no Xcode GUI, no pollin
 
 - **Authentic Hardware Notch Silhouette** — Keeps a pure-black notch profile with crisp concave top ears (`6pt` collapsed / `10pt` expanded) on both built-in notch screens and external monitors. When idle, it rests as a clean obsidian notch with zero jitter on track switches (`572 × 172 pt` locked expanded frame).
 - **Calm Media Player & Multi-Source Coordination** — Works with NetEase Cloud Music, Apple Music, Spotify, and browser playback via `mediaremote-adapter`. Keeps NetEase pinned in the primary slot, automatically pauses NetEase when temporary browser media starts, syncs NetEase favorites in the background, and falls back to a quiet dark empty state when nothing is playing.
-- **Universal AI Agent Task Surface (`~/.atoll/todos.json`)** — Agent-agnostic by design (works with Claude Code, Codex, Cursor, or any local script). Update `~/.atoll/todos.json` atomically and Atoll reflects changes immediately via `DispatchSource` file watching.
+- **Universal AI Agent Task Surface (`~/.atoll/todos.json`)** — Agent-agnostic by design (works with Claude Code, Codex, Cursor, or any local script). Update `~/.atoll/todos.json` atomically and Atoll reflects changes immediately via `DispatchSource` file watching; task rows measure status and source widths with the actual label font so titles use available space while trailing columns stay right-aligned with no empty gaps.
 - **Ephemeral Alerts (`~/.atoll/alerts.json`)** — Minimal, zero-clutter notifications without read history:
   - `interrupt` alerts briefly widen the closed island into a 2.5 s capsule (hover pauses, leaving dismisses in 0.4 s, clicking opens the link).
   - `quiet` alerts add a single compact bell badge with an unread count on the closed island.
+- **On-Demand Machine Status & Memory Alerts** — Settings opens directly on `本机` with live CPU, memory pressure, swap, disk, battery, thermal, uptime, and top-3 memory apps (sampled off the main actor every 2 s only while visible, keeping the last CPU reading on reopen to avoid `0%` flashes), paired with zero-polling kernel memory-pressure alerts.
 - **Stable Local Signing & Lightweight Footprint** — Uses a dedicated local signing identity so rebuilds keep macOS Accessibility permissions intact, targeting `< 35 MB` RSS and `~0%` idle CPU.
 
 ---
@@ -75,10 +76,10 @@ open build/Atoll.app
 ## Interactions & Settings
 
 - **Expand / Collapse** — Hover the top-center notch to expand; move out for 180 ms to collapse, or click outside / press `Esc` to dismiss immediately.
-- **Navigation** — Scroll down through Music → Tasks → Settings → Music, or up in reverse. In a long task list, start a new gesture at the top or bottom to change pages. Horizontal swipes still switch between Music and Tasks. Use the right rail for direct access. Settings opens on 本机. Click the gear again to return, or collapse the island to exit Settings.
+- **Navigation** — Scroll down to cycle through Music → Tasks → Settings → Music, or up in reverse. In a long task list, start a new gesture at the top or bottom to change pages. Horizontal swipes still switch between Music and Tasks, and the right rail jumps directly to any page. Reopening remembers the last page you stayed on (before a manual visit, active playback opens Music and otherwise Tasks). Settings opens on `本机`; click the gear again to return to the previous page.
 - **Settings (`~/.atoll/config.json`)** — Toggle collapsed playback visibility (`showPlaybackWhenCollapsed`, default `true`), automatic NetEase pause on external media (`pauseNetEaseForExternalMedia`, default `true`), and inspect macOS Accessibility trust status.
-- **Machine Status (Settings → 本机)** — CPU, memory used / total, kernel memory pressure with the same free percentage `memory_pressure` prints (below 25% turns amber), swap, boot volume space, battery, thermal state, uptime and the three apps with the largest memory footprint. It samples every 2 s only while this section is on screen and stops the moment you leave it.
-- **Memory Alerts** — A kernel memory pressure dispatch source (no polling) raises a quiet bell when the kernel reports pressure while free memory is below 25%, and a 2.5 s capsule when pressure turns critical or free memory falls below 10%; at most once per 15 minutes, withdrawn when pressure returns to normal. Opening either jumps to the status section. Toggle with the switch on that section (`memoryPressureAlerts`, default `true`).
+- **Machine Status (Settings → 本机)** — CPU, memory used / total, kernel memory pressure with the same free percentage `memory_pressure` prints (below 25% turns amber), swap, boot volume space, battery, thermal state, uptime, and the three apps with the largest memory footprint. It samples off the main actor every 2 s only while this section is on screen, stops the moment you leave, and keeps the previous CPU reading while collecting a fresh delta on reopen so CPU never flashes `0%`.
+- **Memory Alerts** — A kernel memory pressure dispatch source (no polling, sampled off the main actor) raises a quiet bell when the kernel reports pressure while free memory is below 25%, and a 2.5 s capsule when pressure turns critical or free memory falls below 10%; at most once per 15 minutes, retracting unread notices and stale capsules once pressure returns to normal. Opening either jumps to the status section without overwriting your remembered page. Toggle with the switch on that section (`memoryPressureAlerts`, default `true`).
 - **Background Favorites** — Clicking the heart toggles NetEase favorites via its menu item in the background (requires Accessibility permission; Apple Music uses AppleScript Automation).
 
 ---
@@ -144,7 +145,7 @@ atoll/
 │   ├── Alerts/           # Ephemeral alert protocol, TTL filtering & atomic store
 │   ├── Media/            # Media event decoding, source coordination & monotonic playback clock
 │   ├── System/           # Machine status probes, formatting & memory alert policy
-│   ├── Tasks/            # Todo protocol, ordering & DispatchSource file watcher
+│   ├── Tasks/            # Todo protocol, ordering, font-measured row layout & file watcher
 │   └── Geometry.swift    # Notch silhouette & locked frame math
 ├── Tests/                # Unit, rendering, interaction, alert & opt-in live media checks
 ├── Assets/               # AppIcon.svg, rasterized locally with AppKit
