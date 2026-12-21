@@ -267,7 +267,11 @@ private func scratch() -> URL {
     #expect(!panel.present(alert))
     panel.expand()
     #expect(panel.island.surface.isAlert)
-    try await Task.sleep(for: .milliseconds(250))
+    // Other AppKit tests can occupy the main actor past both timer deadlines.
+    let deadline = ContinuousClock.now + .seconds(1)
+    while finished.isEmpty && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(finished == ["a1"])
     #expect(panel.island.alert == nil)
     #expect(panel.island.surface == .pill)
