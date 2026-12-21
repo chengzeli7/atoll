@@ -67,11 +67,9 @@ import UniformTypeIdentifiers
         (5.5, { try play(liked: true, elapsed: media.clock.elapsed()) }),
         (6.9, { panel.select(music: false) }),
         (9.3, { panel.showSettings() }),
-        (10.5, {
-            island.unread = [quiet]
-            panel.collapse()
-        }),
-        (11.7, { panel.setUnread([]) }),
+        (10.3, { panel.setUnread([quiet]) }),
+        (10.7, { panel.showInbox() }),
+        (11.7, { panel.collapse() }),
     ]
     let fps = 24.0
     let total = 12.2
@@ -93,7 +91,7 @@ import UniformTypeIdentifiers
         if index == Int(6.0 * fps) { #expect(island.surface == .music) }
         if index == Int(8.5 * fps) { #expect(island.surface == .tasks(3)) }
         if index == Int(10.0 * fps) { #expect(island.surface == .settings) }
-        if index == Int(11.2 * fps) { #expect(island.surface == .unread(pill: true)) }
+        if index == Int(11.2 * fps) { #expect(island.surface == .inbox(1)) }
     }
     recorder.finish()
     #expect(island.surface == .pill)

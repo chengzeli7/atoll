@@ -131,7 +131,7 @@ Short notices from Z3 Code, Feishu bridges or scripts. Atoll watches it with the
 | `createdAt` | no | ISO 8601, Unix seconds or Unix milliseconds. Orders unread items. |
 
 - `interrupt`: the closed island widens into a capsule for 2.5 s. Hover pauses, leaving dismisses after 0.4 s, a click opens `url`. Interrupts older than 10 minutes are dropped without showing.
-- `quiet`: a bell with a count on the closed island. Clicking it lists unread alerts. Leaving the unread page clears only alerts whose title and summary remained fully visible for at least 0.8 seconds continuously. Opening one removes it immediately. 清空未读 removes all current quiet alerts without opening links or consuming pending interrupts. Coordinate changes to the file with an exclusive flock on `~/.atoll/.alerts.lock` across the full read-modify-write.
+- `quiet`: a dot on the expanded Unread tab. The tab always opens, even with zero alerts. The collapsed island stays unchanged. Leaving the unread page clears only alerts whose title and summary remained fully visible for at least 0.8 seconds continuously. Opening one removes it immediately. 清空未读 removes all current quiet alerts without opening links or consuming pending interrupts. Coordinate changes to the file with an exclusive flock on `~/.atoll/.alerts.lock` across the full read-modify-write.
 - Atoll deletes shown or opened alerts from the file and keeps no read history. Producers may remove an entry to retract it.
 
 ---

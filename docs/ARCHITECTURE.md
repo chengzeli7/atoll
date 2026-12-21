@@ -51,11 +51,11 @@
 
 ## 4. Expanded Surface (572 × 172 pt)
 
-- Music, Tasks and Settings share a fixed 58 pt rail on the right. The tasks button displays a count and highlights pending decisions. The music button shows a live three-bar spectrum on the tasks page.
+- Music, Tasks, Unread and Settings share a fixed 58 pt rail on the right. The tasks button displays a count and highlights pending decisions. The music button shows a live three-bar spectrum outside the music page. Unread stays in the rail even when empty. Quiet alerts add a dot to its bell and never change the collapsed silhouette.
 - Music pairs a 124 pt cover on black with title, artist, source, scrubber, remaining time and transport controls. NetEase favorites use the background Accessibility menu. Apple Music uses AppleScript.
 - Tasks use 32 pt rows and an amber status dot for decisions. Freeze order under the pointer and while scrolling. The last 26 pt fade at the scroll boundary.
-- Scroll down through Music → Tasks → Settings → Music or up in reverse. A gesture that scrolls the task list stays with it through momentum. Start a new gesture at an edge to turn the page. Precise input needs 24 pt of movement. AppKit phases or a 200 ms gap separate gestures, with a 240 ms lock after a page turn.
-- Without playback, open tasks. During playback, remember the last page. Right-click to disable collapsed playback independently of expanded controls.
+- Scroll down through Music → Tasks → Unread → Settings → Music or up in reverse. A gesture that scrolls the task or unread list stays with it through momentum. Start a new gesture at an edge to turn the page. Precise input needs 24 pt of movement. AppKit phases or a 200 ms gap separate gestures, with a 240 ms lock after a page turn.
+- Remember the last explicitly visited page. Until then, open Music during active playback and Tasks otherwise. Right-click to disable collapsed playback independently of expanded controls.
 
 ---
 

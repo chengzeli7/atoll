@@ -17,11 +17,11 @@ private func scratch() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 }
 
-@MainActor private func expectRail(_ panel: Panel, _ tab: PageSwitch.Tab?) {
+@MainActor private func expectRail(_ panel: Panel, _ tab: PageSwitch.Tab) {
     let rail = panel.island.pages
     #expect(rail.selected == tab)
-    #expect(rail.thumbVisible == (tab != nil))
-    if let tab { #expect(rail.thumbFrame == rail.frame(of: tab)) }
+    #expect(!rail.isHidden && rail.thumbFrame == rail.frame(of: tab))
+    #expect(rail.inboxButton.isAccessibilitySelected() == (tab == .inbox))
 }
 
 @MainActor @Test func gearClickReturnsToPreviousPage() throws {
@@ -70,7 +70,7 @@ private func scratch() -> URL {
     #expect(panel.handleScroll(event, global: false))
 }
 
-@MainActor @Test func wheelCyclesThroughAllThreePagesInBothDirections() throws {
+@MainActor @Test func wheelCyclesThroughAllFourPagesInBothDirections() throws {
     let folder = scratch()
     defer { try? FileManager.default.removeItem(at: folder) }
     let (panel, _) = try playingPanel(folder)
@@ -82,6 +82,9 @@ private func scratch() -> URL {
     let settings = panel.island.settings
     try scroll(panel, -30, at: 1)
     expectRail(panel, .tasks)
+    try scroll(panel, -30, at: 1.5)
+    expectRail(panel, .inbox)
+    #expect(panel.island.surface == .inbox(0))
     try scroll(panel, -30, at: 2)
     expectRail(panel, .settings)
     #expect(settings.section == .system && settings.status.sampling)
@@ -94,6 +97,8 @@ private func scratch() -> URL {
     expectRail(panel, .settings)
     settings.generalTab.performClick(nil)
     try scroll(panel, 30, at: 5)
+    expectRail(panel, .inbox)
+    try scroll(panel, 30, at: 5.5)
     expectRail(panel, .tasks)
     #expect(!settings.monitoring && !settings.status.sampling)
     try scroll(panel, 30, at: 6)
@@ -114,7 +119,7 @@ private func scratch() -> URL {
     panel.setTasks(tasks)
     panel.expand()
     panel.select(music: false)
-    let list = try #require(panel.island.scrollingTasks)
+    let list = try #require(panel.island.scrollingList as? TaskScroll)
     // Move the real clip view directly. Synthetic wheel events have no window for live scrolling.
     func move(to y: CGFloat) {
         list.contentView.scroll(to: CGPoint(x: 0, y: y))
@@ -128,12 +133,12 @@ private func scratch() -> URL {
     #expect(try panel.wheelAction(wheelEvent(-30, at: 1.7)) == .pass)
     expectRail(panel, .tasks)
     try scroll(panel, -30, at: 2)
-    expectRail(panel, .settings)
-    panel.showSettings()
+    expectRail(panel, .inbox)
+    try scroll(panel, 30, at: 2.5)
     expectRail(panel, .tasks)
     panel.setTasks(Array(tasks.prefix(1)))
     try scroll(panel, -30, at: 3)
-    expectRail(panel, .settings)
+    expectRail(panel, .inbox)
 }
 
 @MainActor @Test func settingsCanScrollToMusicWithoutAMediaSession() throws {
@@ -206,34 +211,38 @@ private func scratch() -> URL {
     #expect(panel.island.surface == .tasks(0))
     expectRail(panel, .tasks)
 
-    // Wheel-scrolling into settings also remembers settings.
+    // Wheel navigation remembers the inbox even when empty.
     try scroll(panel, -30, at: 1)
+    panel.collapse()
+    panel.expand()
+    expectRail(panel, .inbox)
+    #expect(panel.island.surface == .inbox(0))
+    try scroll(panel, -30, at: 2)
     #expect(panel.island.surface == .settings)
     panel.collapse()
     panel.expand()
     #expect(panel.island.surface == .settings && settings.section == .system && settings.status.sampling)
 
-    // Special entries (inbox and status) still open their targets without clobbering lastPage.
+    // The status shortcut does not overwrite an explicit inbox visit.
     panel.island.pages.tasksButton.performClick(nil)
     #expect(panel.island.surface == .tasks(0))
-    panel.collapse()
     panel.setUnread([Alert(id: "u1", source: "feishu", priority: .quiet, title: "未读消息")])
-    panel.expand(inbox: true)
+    panel.island.pages.inboxButton.performClick(nil)
     #expect(panel.island.surface == .inbox(1))
     panel.collapse()
     panel.expand()
-    #expect(panel.island.surface == .tasks(0))
+    #expect(panel.island.surface == .inbox(1))
     panel.collapse()
     panel.expand(status: true)
     #expect(panel.island.surface == .settings && settings.section == .system && settings.status.sampling)
     panel.island.pages.settingsButton.performClick(nil)
-    #expect(panel.island.surface == .tasks(0))
+    #expect(panel.island.surface == .inbox(1))
     panel.collapse()
     panel.expand(status: true)
     #expect(panel.island.surface == .settings)
     panel.collapse()
     panel.expand()
-    #expect(panel.island.surface == .tasks(0))
+    #expect(panel.island.surface == .inbox(1))
 }
 
 @MainActor @Test func motionTimingsStayCrisp() {
@@ -285,7 +294,7 @@ private func scratch() -> URL {
     #expect(finished == ["a1", "a2"] && panel.island.surface == .pill)
 }
 
-@MainActor @Test func unreadOpensOnceAndBadgeHides() throws {
+@MainActor @Test func unreadOpensOnceAndEndsOnEmptyInbox() throws {
     let folder = scratch()
     defer { try? FileManager.default.removeItem(at: folder) }
     let (panel, _) = try playingPanel(folder)
@@ -304,13 +313,13 @@ private func scratch() -> URL {
         inbox.read($0.id)
     }
     panel.setUnread(inbox.unread)
-    #expect(panel.island.surface == .unread(pill: true))
-    let mark = panel.island.badgeCenter
-    #expect(panel.island.overBadge(mark))
-    #expect(!panel.island.overBadge(CGPoint(x: 20, y: 16)))
-    panel.showInbox()
+    #expect(panel.island.surface == .pill)
+    panel.expand()
+    let rail = panel.island.pages
+    #expect(!rail.unreadDot.isHidden && rail.inboxButton.frame.contains(rail.unreadDot.frame))
+    rail.inboxButton.performClick(nil)
     #expect(panel.island.surface == .inbox(2))
-    expectRail(panel, nil)
+    expectRail(panel, .inbox)
     #expect(!panel.island.inbox.isHidden && panel.island.inbox.rows.items.count == 2)
     let first = try #require(panel.island.inbox.rows.items.first)
     panel.island.inbox.rows.clicked(first)
@@ -320,8 +329,9 @@ private func scratch() -> URL {
     #expect(last.id != first.id)
     panel.island.inbox.rows.clicked(last)
     #expect(Set(opened) == ["q1", "q2"] && inbox.unread.isEmpty)
-    #expect(panel.island.surface == .music)
-    #expect(panel.island.inbox.isHidden)
+    #expect(panel.island.surface == .inbox(0))
+    #expect(panel.island.inbox.isHidden && rail.unreadDot.isHidden)
+    expectRail(panel, .inbox)
     panel.collapse()
     #expect(panel.island.surface == .pill)
     inbox.sync([Alert(id: "q1", source: "feishu", priority: .quiet, title: "周会纪要")])
@@ -435,15 +445,15 @@ private func scratch() -> URL {
         """.utf8).write(to: file)
     // Dispatch the real target/action without blocking other main-actor tests for a click animation.
     #expect(button.sendAction(button.action, to: button.target))
-    #expect(button.isHidden && panel.island.surface == .music && inbox.unread.isEmpty)
+    #expect(button.isHidden && panel.island.surface == .inbox(0) && inbox.unread.isEmpty)
     #expect(inbox.pending.map(\.id) == ["i", "urgent"])
     inbox.sync(alerts)
     #expect(inbox.unread.isEmpty)
     var restarted = AlertInbox()
     restarted.sync(try #require(AlertFile.decode(Data(contentsOf: file))))
     #expect(restarted.unread.map(\.id) == ["new"] && restarted.pending.map(\.id) == ["i"])
-    panel.island.refresh(.inbox(0))
-    #expect(button.isHidden)
+    expectRail(panel, .inbox)
+    #expect(panel.island.pages.unreadDot.isHidden)
 }
 
 @Test func clearUnreadPreservesPriorityUpgrade() throws {
@@ -564,7 +574,7 @@ private func quiet(_ id: String) -> Alert {
     time += .seconds(2)
     panel.collapse()
     #expect(commits.last == [quiet("1"), quiet("2"), quiet("new")])
-    #expect(panel.island.surface == .unread(pill: true))
+    #expect(panel.island.surface == .pill)
     panel.showInbox()
     time += .seconds(2)
     panel.collapse()
@@ -613,7 +623,7 @@ private func quiet(_ id: String) -> Alert {
     panel.refresh()
     let button = panel.island.clearButton
     #expect(button.sendAction(button.action, to: button.target))
-    #expect(panel.island.unread.isEmpty && panel.island.surface == .music)
+    #expect(panel.island.unread.isEmpty && panel.island.surface == .inbox(0))
     panel.collapse()
 }
 
@@ -668,7 +678,7 @@ private func quiet(_ id: String) -> Alert {
     panel.showSettings()
     panel.showSettings()
     #expect(panel.island.surface == .inbox(5))
-    #expect(panel.island.pages.selected == nil)
+    expectRail(panel, .inbox)
     #expect(try panel.wheelAction(wheelEvent(-30, at: 1)) == .pass)
 }
 
@@ -731,7 +741,7 @@ private func quiet(_ id: String) -> Alert {
     #expect(commits == [[quiet("first"), quiet("new")]])
 }
 
-@MainActor @Test func failedCleanupKeepsBothBadgesAndTerminationRetriesAfterViewing() throws {
+@MainActor @Test func failedCleanupKeepsBothInboxesAndTerminationRetriesAfterViewing() throws {
     let folder = scratch()
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -750,7 +760,7 @@ private func quiet(_ id: String) -> Alert {
     time += .seconds(2)
     try Data("broken".utf8).write(to: file)
     first.collapse()
-    #expect(first.island.surface == .unread(pill: true))
+    #expect(first.island.surface == .pill)
     #expect(first.island.unread == items && other.island.unread == items)
     try data.write(to: file)
     first.showInbox()
@@ -761,4 +771,93 @@ private func quiet(_ id: String) -> Alert {
     #expect(AlertFile.decode(try Data(contentsOf: file)) == [])
     app.receive(items)
     #expect(first.island.unread.isEmpty && other.island.unread.isEmpty)
+}
+
+@MainActor @Test func quietAlertsLeaveCollapsedGeometryAndPlaybackAlone() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (playing, _) = try playingPanel(folder)
+    let idle = Panel(screen: try #require(NSScreen.screens.first), media: Media(), preferences: Preferences(folder: folder))
+    defer { playing.close(); idle.close() }
+    for (panel, surface) in [(playing, Surface.pill), (idle, .idle)] {
+        let frame = panel.frame
+        let view = panel.island
+        func rightEdge() throws -> Data {
+            let rect = CGRect(x: view.bounds.maxX - 44, y: 0, width: 44, height: view.bounds.height)
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: rect))
+            view.cacheDisplay(in: rect, to: bitmap)
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        let original = try rightEdge()
+        panel.setUnread((1...100).map { quiet(String($0)) })
+        #expect(try rightEdge() == original)
+        #expect(panel.island.surface == surface && panel.frame == frame)
+        #expect(panel.island.wave.isHidden == (surface == .idle))
+        panel.expand()
+        #expect(!panel.island.pages.unreadDot.isHidden)
+        panel.collapse()
+        #expect(panel.island.surface == surface && panel.island.pages.isHidden)
+    }
+}
+
+@MainActor @Test func inboxWheelCommitsOnlyAfterContinuousDwell() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    var time = SuspendingClock.now
+    panel.exposureTime = { time }
+    panel.windowVisible = { _ in true }
+    panel.reduceMotion = { false }
+    var commits: [Set<Alert>] = []
+    panel.commitSeen = { commits.append($0); return [] }
+    panel.expand()
+    panel.island.pages.tasksButton.performClick(nil)
+    panel.setUnread([quiet("one")])
+    try scroll(panel, -30, at: 1)
+    expectRail(panel, .inbox)
+    time += .seconds(Island.pageDuration) + .milliseconds(799)
+    try scroll(panel, 30, at: 2)
+    expectRail(panel, .tasks)
+    #expect(commits.isEmpty && !panel.island.pages.unreadDot.isHidden)
+    try scroll(panel, -30, at: 3)
+    time += .seconds(Island.pageDuration) + .milliseconds(800)
+    try scroll(panel, -30, at: 4)
+    expectRail(panel, .settings)
+    #expect(commits == [[quiet("one")]] && panel.island.pages.unreadDot.isHidden)
+    panel.island.pages.settingsButton.performClick(nil)
+    expectRail(panel, .inbox)
+    #expect(panel.island.surface == .inbox(0) && panel.island.clearButton.isHidden)
+    panel.setUnread([quiet("new")])
+    #expect(panel.island.surface == .inbox(1) && !panel.island.pages.unreadDot.isHidden)
+    #expect(!panel.island.inbox.isHidden && !panel.island.clearButton.isHidden)
+}
+
+@MainActor @Test func longInboxNeedsFreshGesturesAtBothEdges() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    panel.setUnread((1...8).map { quiet(String($0)) })
+    panel.showInbox()
+    let list = panel.island.inbox
+    #expect(panel.island.scrollingList === list)
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1)) == .pass)
+    let clip = list.contentView
+    clip.scroll(to: CGPoint(x: 0, y: list.rows.bounds.height - clip.bounds.height))
+    list.reflectScrolledClipView(clip)
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1.1)) == .pass)
+    try scroll(panel, -30, at: 2)
+    expectRail(panel, .settings)
+    try scroll(panel, 30, at: 3)
+    expectRail(panel, .inbox)
+    #expect(clip.bounds.minY == 0)
+    clip.scroll(to: CGPoint(x: 0, y: 30))
+    list.reflectScrolledClipView(clip)
+    #expect(try panel.wheelAction(wheelEvent(30, at: 4)) == .pass)
+    clip.scroll(to: .zero)
+    list.reflectScrolledClipView(clip)
+    #expect(try panel.wheelAction(wheelEvent(30, at: 4.1)) == .pass)
+    try scroll(panel, 30, at: 5)
+    expectRail(panel, .tasks)
 }

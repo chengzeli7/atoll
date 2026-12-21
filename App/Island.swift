@@ -21,15 +21,20 @@ import AtollCore
         mountedScroll = view
         return view
     }
-    var scrollingTasks: TaskScroll? {
-        guard let view = mountedScroll, !view.isHidden,
-            view.rows.bounds.height > view.contentView.bounds.height else { return nil }
-        return view
+    var scrollingList: NSScrollView? {
+        let list: NSScrollView?
+        switch surface {
+        case .tasks: list = mountedScroll
+        case .inbox: list = mountedInbox
+        default: return nil
+        }
+        guard let list, !list.isHidden,
+            list.contentView.documentRect.height > list.contentView.bounds.height else { return nil }
+        return list
     }
     func resetScroll() { mountedScroll?.reset() }
     var hold: (Bool) -> Void = { _ in }
     var clicked: (Todo) -> Void = { _ in }
-    var openSettings: () -> Void = {}
     var accessStatus: () -> Bool = { AXIsProcessTrusted() }
     private var options: Settings?
     var settings: Settings {
@@ -44,7 +49,6 @@ import AtollCore
     var alert: Alert?
     var unread: [Alert] = []
     var tapAlert: () -> Void = {}
-    var openInbox: () -> Void = {}
     var readAlert: (Alert) -> Void = { _ in }
     var clearUnread: () -> Void = {}
     private(set) lazy var clearButton: Control = {
@@ -74,11 +78,9 @@ import AtollCore
     let cover = CALayer()
     private let viewport = Viewport(frame: .zero)
     private var priorLiked = false
-    private(set) lazy var pages = PageSwitch(settings: { [weak self] in self?.openSettings() }) {
-        [weak self] music in self?.switchPage(music)
-    }
+    private(set) lazy var pages = PageSwitch { [weak self] tab in self?.switchPage(tab) }
     let wave = Spectrum()
-    var switchPage: (Bool) -> Void = { _ in }
+    var switchPage: (PageSwitch.Tab) -> Void = { _ in }
     var open: () -> Void = {}
     var repairAccess: () -> Void = {}
     private lazy var accessButton: Control = {
@@ -149,8 +151,6 @@ import AtollCore
         guard !surface.expanded else { return }
         if surface.isAlert {
             tapAlert()
-        } else if overBadge(convert(event.locationInWindow, from: nil)) {
-            openInbox()
         } else {
             open()
         }
@@ -158,12 +158,6 @@ import AtollCore
     override func mouseEntered(with event: NSEvent) { open() }
     override func mouseMoved(with event: NSEvent) { if !surface.expanded { open() } }
 
-    /// The unread mark only opens on click, so hovering it must not expand the island.
-    func overBadge(_ point: CGPoint) -> Bool {
-        guard case .unread = surface else { return false }
-        return point.x >= bounds.width - 44 && bounds.contains(point)
-    }
-    var badgeCenter: CGPoint { CGPoint(x: bounds.width - (unread.count > 9 ? 26 : 22), y: 16) }
     override func mouseExited(with event: NSEvent) { leave() }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -188,17 +182,17 @@ import AtollCore
                 && (media.track?.supports(playing ? 1 : 0) == true || media.track?.supports(2) == true))
         previous.isEnabled = media.canSend && media.track?.supports(5) == true
         next.isEnabled = media.canSend && media.track?.supports(4) == true
-        if page.expanded {
-            let tab: PageSwitch.Tab? =
-                switch page {
-                case .music: .music
-                case .settings: .settings
-                case .tasks: .tasks
-                default: nil
-                }
+        let tab: PageSwitch.Tab? = switch page {
+        case .music: .music
+        case .tasks: .tasks
+        case .inbox: .inbox
+        case .settings: .settings
+        case .idle, .pill, .alert: nil
+        }
+        if let tab {
             pages.show(
                 tab: tab, available: media.track != nil, playing: playing, color: accent,
-                urgent: urgent, count: tasks.visible.count)
+                urgent: urgent, count: tasks.visible.count, unread: unread.count)
         } else {
             pages.hide()
         }
@@ -279,7 +273,7 @@ import AtollCore
         scrubber.refresh(active: music)
         if page == .settings { settings.show(true) } else { options?.show(false) }
         if case .inbox(let count) = page {
-            inbox.isHidden = false
+            inbox.isHidden = count == 0
             clearButton.isHidden = count == 0
             inbox.frame = CGRect(x: 18, y: 48, width: 490, height: 124)
             if inbox.rows.items != unread { inbox.rows.items = unread }
@@ -317,8 +311,7 @@ import AtollCore
             }
             scroll.updateFade()
         }
-        let compact = page == .pill || page == .unread(pill: true)
-        let visible = music || compact
+        let visible = music || page == .pill
         cover.isHidden = !visible
         if visible {
             let side: CGFloat = music ? 124 : 19
@@ -387,17 +380,6 @@ import AtollCore
         let title = media.track?.title ?? ""
         switch surface {
         case .idle, .settings: return
-        case .unread(let pill):
-            if pill {
-                let start: CGFloat = hardwareWidth > 0 ? 27 : 36
-                let end = hardwareWidth > 0 ? bounds.width / 2 - 2 - hardwareWidth / 2 : bounds.width - 58
-                if end - start >= 12 {
-                    label(
-                        title, CGRect(x: start, y: 0, width: end - start, height: 32), 12, color: ink(0.86),
-                        weight: .medium)
-                }
-            }
-            drawUnreadMark()
         case .alert(let notch):
             guard let alert else { return }
             let top: CGFloat = notch ? (safeTop > 0 ? safeTop + 3 : 36) : 4
@@ -418,8 +400,9 @@ import AtollCore
             if count > 0 {
                 label("\(count) 条", CGRect(x: 58, y: 20, width: 80, height: 22), 11, color: ink(0.58))
             } else {
+                drawSymbol("bell", center: CGPoint(x: 257, y: 80), size: 18, color: ink(0.44))
                 label(
-                    "没有未读", CGRect(x: 0, y: 80, width: 514, height: 20), 13, color: ink(0.76),
+                    "暂无未读通知", CGRect(x: 0, y: 98, width: 514, height: 20), 13, color: ink(0.76),
                     weight: .medium, alignment: .center)
             }
         case .pill:
@@ -475,19 +458,6 @@ import AtollCore
         // Flipped canvas: 90° runs from the top edge down.
         NSGradient(starting: top, ending: bottom)?.draw(in: shape, angle: 90)
         drawSymbol("music.note", center: CGPoint(x: frame.midX, y: frame.midY), size: frame.width * 0.3, color: ink(0.38))
-    }
-
-    private func drawUnreadMark() {
-        let center = badgeCenter
-        drawSymbol("bell", center: center, size: 12, color: ink(0.82))
-        let text = unread.count > 99 ? "99+" : "\(unread.count)"
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 8.5, weight: .bold)
-        let width = max(12, ceil((text as NSString).size(withAttributes: [.font: font]).width) + 6)
-        let rect = CGRect(x: center.x + 1, y: center.y - 13, width: width, height: 12)
-        // Knock the count out of the bell with a black gap instead of an outline.
-        fill(rect.insetBy(dx: -1.5, dy: -1.5), 7.5, .black)
-        fill(rect, 6, ink(0.94))
-        label(text, rect, 8.5, color: .black, weight: .bold, alignment: .center, digits: true)
     }
 }
 

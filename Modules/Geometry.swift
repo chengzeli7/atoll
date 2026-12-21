@@ -6,15 +6,13 @@ public enum Surface: Equatable, Sendable {
     case tasks(Int)
     /// Expanded view listing quiet alerts that have not been opened yet.
     case inbox(Int)
-    /// Collapsed island with a quiet unread indicator on its right edge.
-    case unread(pill: Bool)
     /// Transient interrupt capsule. Notched displays need a second row below the camera housing.
     case alert(notch: Bool)
 
     public var expanded: Bool {
         switch self {
         case .music, .settings, .tasks, .inbox: true
-        case .idle, .pill, .unread, .alert: false
+        case .idle, .pill, .alert: false
         }
     }
     public var isAlert: Bool { if case .alert = self { true } else { false } }
@@ -22,7 +20,6 @@ public enum Surface: Equatable, Sendable {
         switch self {
         case .idle: CGSize(width: 184, height: 31)
         case .pill: CGSize(width: 236, height: 32)
-        case .unread: CGSize(width: 264, height: 32)
         case .alert(let notch): CGSize(width: 420, height: notch ? 72 : 36)
         case .music, .tasks, .settings, .inbox: CGSize(width: 572, height: 172)
         }
@@ -31,7 +28,7 @@ public enum Surface: Equatable, Sendable {
     public var corner: CGFloat {
         switch self {
         case .alert(let notch): notch ? 22 : 18
-        case .pill, .unread: 14
+        case .pill: 14
         case .idle: 11
         default: 30
         }

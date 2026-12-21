@@ -19,7 +19,7 @@ import Testing
     #expect(roll(0, 1, 0.05, page: .tasks) == .consume)
     #expect(roll(0, -1, 0.6, page: .tasks, atBottom: false) == .pass)
     #expect(roll(0, -1, 0.7, page: .tasks, atTop: false) == .pass)
-    #expect(roll(0, -1, 1, page: .tasks, atTop: false) == .switchPage(.settings))
+    #expect(roll(0, -1, 1, page: .tasks, atTop: false) == .switchPage(.inbox))
     #expect(roll(0, 1, 1.4, page: .tasks, atTop: false) == .pass)
     #expect(roll(0, 1, 1.5, page: .tasks) == .pass)
     #expect(roll(0, 1, 1.8, page: .tasks) == .switchPage(.music))
@@ -47,11 +47,11 @@ import Testing
     #expect(roll(-50, 1.6, momentum: true) == .pass)
     #expect(roll(-12, 1.7, began: true) == .consume)
     #expect(roll(-11, 1.8) == .consume)
-    #expect(roll(-1, 1.9) == .switchPage(.settings))
-    // A long drag and its inertia cannot skip over settings after the animation.
-    #expect(roll(-60, 2.5, page: .settings) == .consume)
-    #expect(roll(-60, 2.6, momentum: true, page: .settings) == .consume)
-    #expect(roll(-24, 2.7, began: true, page: .settings) == .switchPage(.music))
+    #expect(roll(-1, 1.9) == .switchPage(.inbox))
+    // A long drag and its inertia cannot skip over the inbox after the animation.
+    #expect(roll(-60, 2.5, page: .inbox) == .consume)
+    #expect(roll(-60, 2.6, momentum: true, page: .inbox) == .consume)
+    #expect(roll(-24, 2.7, began: true, page: .inbox) == .switchPage(.settings))
 }
 
 @Test func trackpadDoesNotCombineDifferentDirections() {
@@ -125,8 +125,10 @@ import Testing
     #expect(tabs.frame == position)
     #expect(panel.island.cover.isHidden)
     #expect(tabs.meter.sublayers?.count == 3)
-    #expect(tabs.musicButton.frame == CGRect(x: 11, y: 46, width: 36, height: 36))
-    #expect(tabs.tasksButton.frame == CGRect(x: 11, y: 88, width: 36, height: 36))
+    let buttons = [tabs.musicButton, tabs.tasksButton, tabs.inboxButton, tabs.settingsButton]
+    #expect(buttons.map { $0.frame.midY } == [32, 68, 104, 140])
+    #expect(buttons.allSatisfy { tabs.bounds.contains($0.frame) && !$0.isHidden })
+    #expect(tabs.inboxButton.image != nil && tabs.unreadDot.isHidden)
     tabs.musicButton.performClick(nil)
     #expect(panel.island.surface == .music)
     #expect(tabs.frame == position)

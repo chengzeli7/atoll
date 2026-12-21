@@ -10,7 +10,6 @@ import AtollCore
     private var collapsed: Surface {
         if island.alert != nil { return .alert(notch: island.hardwareWidth > 0) }
         let pill = preferences.showPlayback && island.media.track != nil
-        if !island.unread.isEmpty { return .unread(pill: pill) }
         return pill ? .pill : .idle
     }
     private let root = Canvas(frame: .zero)
@@ -79,7 +78,6 @@ import AtollCore
                 return
             }
             self.grace.cancel()
-            if !self.expanded && self.island.overBadge(self.pointerInIsland) { return }
             self.expand()
         }
         island.leave = { [weak self] in
@@ -91,11 +89,12 @@ import AtollCore
             self.pointerLeft()
         }
         island.tapAlert = { [weak self] in self?.finishAlert(open: true) }
-        island.openInbox = { [weak self] in self?.showInbox() }
         island.readAlert = { [weak self] in self?.read($0) }
         countdown.fire = { [weak self] in self?.finishAlert(open: false) }
-        island.openSettings = { [weak self] in self?.showSettings() }
-        island.switchPage = { [weak self] in self?.select(music: $0) }
+        island.switchPage = { [weak self] tab in
+            self?.wheel = WheelGesture()
+            self?.navigate(to: tab, fromWheel: false)
+        }
         island.hold = { [weak self] held in
             guard let self, self.island.tasks.frozen != held else { return }
             self.island.tasks.frozen = held
@@ -139,7 +138,7 @@ import AtollCore
     }
 
     /// `status` opens settings on the machine status section, e.g. from a memory alert.
-    func expand(inbox: Bool = false, status: Bool = false) {
+    func expand(status: Bool = false) {
         guard !expanded, island.alert == nil else { return }
         if let origin = swallowOrigin {
             let now = NSEvent.mouseLocation
@@ -154,8 +153,6 @@ import AtollCore
             island.settings.select(.system)
             if home != .settings { beforeSettings = home }
             render(.settings)
-        } else if inbox && !island.unread.isEmpty {
-            render(.inbox(island.unread.count))
         } else {
             let destination = home
             if destination == .music {
@@ -191,6 +188,7 @@ import AtollCore
         case .music: .music
         case .tasks: .tasks(island.tasks.visible.count)
         case .settings: .settings
+        case .inbox: .inbox(island.unread.count)
         case nil:
             island.media.slots.anyPlaying && !island.caption.placeholder
                 ? .music : .tasks(island.tasks.visible.count)
@@ -204,7 +202,7 @@ import AtollCore
         if island.surface == .settings {
             switch beforeSettings {
             case .music: select(music: true, allowEmpty: true)
-            case .inbox where !island.unread.isEmpty: render(.inbox(island.unread.count))
+            case .inbox: showInbox()
             default: select(music: false)
             }
             return
@@ -213,13 +211,25 @@ import AtollCore
     }
 
     func showInbox() {
-        guard !island.unread.isEmpty else { return }
-        swallowOrigin = nil
+        guard island.alert == nil else { return }
+        lastPage = .inbox
         if expanded {
             render(.inbox(island.unread.count))
+            island.resetScroll()
         } else {
+            swallowOrigin = nil
             grace.cancel()
-            expand(inbox: true)
+            expand()
+        }
+    }
+
+    private func navigate(to tab: PageSwitch.Tab, fromWheel: Bool) {
+        switch tab {
+        case .music: select(music: true, allowEmpty: fromWheel)
+        case .tasks: select(music: false)
+        case .inbox: showInbox()
+        case .settings:
+            if fromWheel { enterSettings() } else { showSettings() }
         }
     }
 
@@ -311,13 +321,7 @@ import AtollCore
             return
         }
         if case .inbox = island.surface {
-            if island.unread.isEmpty {
-                let destination = home
-                if destination == .music { showingEmptyMusic = island.media.track == nil }
-                render(destination)
-            } else {
-                render(.inbox(island.unread.count))
-            }
+            render(.inbox(island.unread.count))
         } else if expanded {
             render(
                 island.surface == .music && (island.media.track != nil || showingEmptyMusic)
@@ -326,10 +330,6 @@ import AtollCore
         } else {
             render(collapsed)
         }
-    }
-
-    private var pointerInIsland: CGPoint {
-        island.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
     }
 
     var pointerInside: Bool {
@@ -355,12 +355,12 @@ import AtollCore
 
     func wheelAction(_ event: NSEvent) -> WheelGesture.Result {
         guard let page = island.pages.selected else { return .pass }
-        let list = island.scrollingTasks
+        let list = island.scrollingList
         return wheel.route(
             dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
             precise: event.hasPreciseScrollingDeltas,
             atTop: list.map { $0.contentView.bounds.minY <= 1 } ?? true,
-            atBottom: list.map { $0.contentView.bounds.maxY >= $0.rows.bounds.maxY - 1 } ?? true,
+            atBottom: list.map { $0.contentView.bounds.maxY >= $0.contentView.documentRect.maxY - 1 } ?? true,
             momentum: !event.momentumPhase.isEmpty, began: event.phase.contains(.began),
             time: event.timestamp, page: page, phased: !event.phase.isEmpty)
     }
@@ -369,15 +369,11 @@ import AtollCore
         guard expanded, !island.scrubber.dragging else { return false }
         switch wheelAction(event) {
         case .switchPage(let destination):
-            switch destination {
-            case .music: select(music: true, allowEmpty: true)
-            case .tasks: select(music: false)
-            case .settings: enterSettings()
-            }
+            navigate(to: destination, fromWheel: true)
             return true
         case .consume: return true
         case .pass:
-            if let list = island.scrollingTasks {
+            if let list = island.scrollingList {
                 let local = island.convert(convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
                 if global || event.window !== self || !list.frame.contains(local) {
                     list.scrollWheel(with: event)

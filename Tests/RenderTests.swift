@@ -56,7 +56,8 @@ import Testing
     for (name, page) in [
         ("pill", Surface.pill), ("music", .music), ("tasks", .tasks(5)), ("light", .music), ("dual", .music),
         ("video", .music), ("settings", .settings), ("authorized", .settings), ("system", .settings),
-        ("unread", .unread(pill: true)), ("unread-idle", .unread(pill: false)), ("inbox", .inbox(3)),
+        ("unread", .pill), ("unread-idle", .idle), ("unread-rail", .music),
+        ("inbox", .inbox(3)), ("inbox-empty", .inbox(0)),
         ("alert", .alert(notch: view.hardwareWidth > 0)), ("alert-flat", .alert(notch: false)),
     ] {
         if name == "authorized" { authorized = true }
@@ -72,6 +73,7 @@ import Testing
                     createdAt: .now.addingTimeInterval(-7200)),
             ]
         }
+        if name == "inbox-empty" { view.unread = [] }
         if name == "alert" {
             view.alert = Alert(
                 id: "a", source: "z3", priority: .interrupt, title: "需要你拍板", summary: "Atoll 通知方案等你确认后合入")
@@ -99,7 +101,24 @@ import Testing
         view.layoutSubtreeIfNeeded()
         #expect(view.frame.size == page.size)
         #expect(view.scrubber.isHidden == (page != .music))
-        if case .inbox = page { #expect(!view.inbox.isHidden) }
+        if case .inbox(let count) = page {
+            #expect(view.pages.selected == .inbox)
+            #expect(view.inbox.isHidden == (count == 0))
+            #expect(view.clearButton.isHidden == (count == 0))
+            #expect(view.pages.unreadDot.isHidden == (count == 0))
+        }
+        if page == .inbox(0) {
+            // Check the actual centered message, excluding the header and the rail.
+            let text = CGRect(x: 200, y: 98, width: 114, height: 20)
+            let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: text))
+            view.cacheDisplay(in: text, to: bitmap)
+            let hasText = (0..<bitmap.pixelsHigh).contains { y in
+                (0..<bitmap.pixelsWide).contains { x in
+                    (bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)?.redComponent ?? 0) > 0.5
+                }
+            }
+            #expect(hasText)
+        }
         if let directory {
             try await Task.sleep(for: .milliseconds(700))
             view.layoutSubtreeIfNeeded()

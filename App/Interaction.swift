@@ -23,12 +23,12 @@ struct WheelGesture {
         }
         last = time
         if switched || time < lockedUntil { return .consume }
-        if momentum { return !horizontal && page == .tasks ? .pass : .consume }
+        if momentum { return !horizontal && page.hasList ? .pass : .consume }
 
         // Once the list moves, it owns the rest of this gesture, including its end event.
-        if page == .tasks && scrollingList { return .pass }
+        if page.hasList && scrollingList { return .pass }
         let delta = horizontal ? dx : dy
-        guard delta != 0 else { return page == .tasks ? .pass : .consume }
+        guard delta != 0 else { return page.hasList ? .pass : .consume }
         if horizontal {
             // Horizontal swipes remain a shortcut between music and tasks.
             guard (page == .music && dx < 0) || (page == .tasks && dx > 0) else { return .consume }
