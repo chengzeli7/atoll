@@ -25,6 +25,11 @@ import AtollCore
     var alertDwell: Duration = .milliseconds(2500)
     var alertFinished: (Alert) -> Void = { _ in }
     var unreadOpened: (Alert) -> Void = { _ in }
+    var commitSeen: (Set<Alert>) -> [Alert]? = { _ in nil }
+    private var exposure: UnreadExposure?
+    private var visibleAfter = SuspendingClock.now
+    var exposureTime: () -> SuspendingClock.Instant = { .now }
+    var windowVisible: (NSWindow) -> Bool = { $0.isVisible && $0.occlusionState.contains(.visible) }
     static let morphDuration = 0.3
     private var wheel = WheelGesture()
     private let grace = ExitGrace()
@@ -107,6 +112,9 @@ import AtollCore
         menu.addItem(withTitle: "退出 Atoll", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         island.menu = menu
         root.menu = menu
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(updateExposure), name: NSWindow.didChangeOcclusionStateNotification,
+            object: self)
         refresh()
     }
 
@@ -206,6 +214,7 @@ import AtollCore
     }
 
     func setUnread(_ list: [Alert]) {
+        if exposure != nil { exposure?.retain(Set(list)) }
         island.unread = list
         refresh()
     }
@@ -213,6 +222,7 @@ import AtollCore
     /// Opening an unread alert removes it at once; nothing is kept as read history.
     func read(_ alert: Alert) {
         island.unread.removeAll { $0.id == alert.id }
+        exposure?.retain(Set(island.unread))
         unreadOpened(alert)
         if let url = alert.url, NSWorkspace.shared.open(url) {
             collapse()
@@ -262,6 +272,7 @@ import AtollCore
     func collapse() {
         guard expanded else { return }
         grace.cancel()
+        finishExposure()
         let small = collapsed
         swallowOrigin = small.frame(on: display).contains(NSEvent.mouseLocation) ? NSEvent.mouseLocation : nil
         render(small)
@@ -420,7 +431,43 @@ import AtollCore
             width: page.size.width, height: page.size.height)
     }
 
+    @objc private func updateExposure() {
+        guard exposure != nil, case .inbox = island.surface else { return }
+        let rows = island.inbox.rows
+        let visible = windowVisible(self) && !rows.isHiddenOrHasHiddenAncestor
+            ? rows.visibleAlerts(in: rows.visibleRect) : []
+        exposure?.update(visible: visible, at: max(exposureTime(), visibleAfter))
+    }
+
+    func finishExposure() {
+        guard var session = exposure else { return }
+        exposure = nil
+        island.inbox.viewportChanged = {}
+        let seen = session.finish(at: exposureTime())
+        if !seen.isEmpty, let remaining = commitSeen(seen) { island.unread = remaining }
+    }
+
+    override func close() {
+        finishExposure()
+        super.close()
+    }
+
     private func render(_ page: Surface) {
+        let inboxPage = if case .inbox = page { true } else { false }
+        if !inboxPage { finishExposure() }
+        let wasExpanded = expanded
+        defer {
+            if inboxPage {
+                if exposure == nil {
+                    let delay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                        ? 0 : (wasExpanded ? Island.pageDuration : Self.morphDuration)
+                    visibleAfter = exposureTime() + .seconds(delay)
+                    exposure = UnreadExposure()
+                    island.inbox.viewportChanged = { [weak self] in self?.updateExposure() }
+                }
+                updateExposure()
+            }
+        }
         let old = target ?? page
         target = page
         if (old == .music) != (page == .music) {

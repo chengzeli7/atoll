@@ -54,6 +54,23 @@ func relative(_ date: Date?, now: Date = .now) -> String {
     }
     required init?(coder: NSCoder) { nil }
 
+    // Use the text bounds, excluding row padding. Three 42 pt rows share a 124 pt clip.
+    func visibleAlerts(in clip: CGRect) -> Set<Alert> {
+        let visible = bounds.intersection(clip)
+        guard !visible.isEmpty else { return [] }
+        let first = max(0, Int(visible.minY / Self.height))
+        let end = min(items.count, Int(ceil(visible.maxY / Self.height)))
+        guard first < end else { return [] }
+        var result = Set<Alert>()
+        for i in first..<end {
+            let y = CGFloat(i) * Self.height
+            let single = items[i].summary.isEmpty
+            let text = CGRect(x: 34, y: y + (single ? 12 : 4), width: 444, height: single ? 18 : 33)
+            if visible.contains(text) { result.insert(items[i]) }
+        }
+        return result
+    }
+
     func index(at point: CGPoint) -> Int? {
         let index = Int(point.y / Self.height)
         return point.y >= 0 && items.indices.contains(index) ? index : nil
@@ -117,6 +134,9 @@ func relative(_ date: Date?, now: Date = .now) -> String {
 
 @MainActor final class AlertScroll: NSScrollView {
     let rows = AlertRows(frame: .zero)
+    var viewportChanged: () -> Void = {}
+
+    @objc private func clipMoved() { viewportChanged() }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -124,6 +144,9 @@ func relative(_ date: Date?, now: Date = .now) -> String {
         hasVerticalScroller = false
         verticalScrollElasticity = .automatic
         documentView = rows
+        contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clipMoved), name: NSView.boundsDidChangeNotification, object: contentView)
     }
     required init?(coder: NSCoder) { nil }
 }

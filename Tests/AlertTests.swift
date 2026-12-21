@@ -482,3 +482,171 @@ private func scratch() -> URL {
     #expect(inbox.unread.isEmpty)
     #expect(AlertFile.decode(try Data(contentsOf: file)) == [])
 }
+
+private func quiet(_ id: String) -> Alert {
+    Alert(id: id, source: "z3", priority: .quiet, title: id, summary: "Details")
+}
+
+@Test func exposureRequiresContinuousDwellAndResetsBetweenVisits() {
+    let t = SuspendingClock.now
+    let a = quiet("a"), b = quiet("b"), c = quiet("c")
+    var session = UnreadExposure()
+    session.update(visible: [a, b], at: t)
+    session.update(visible: [b, c], at: t + .milliseconds(799))
+    session.update(visible: [a, c], at: t + .milliseconds(800))
+    #expect(session.finish(at: t + .milliseconds(1598)) == [b])
+    #expect(session.finish(at: t + .seconds(4)).isEmpty)
+    session.update(visible: [a], at: t + .seconds(5))
+    #expect(session.finish(at: t + .milliseconds(5799)).isEmpty)
+    session.update(visible: [a], at: t + .seconds(6))
+    #expect(session.finish(at: t + .milliseconds(6800)) == [a])
+}
+
+@Test func replacedAndRetractedAlertsCannotInheritExposure() {
+    let t = SuspendingClock.now
+    var session = UnreadExposure()
+    let old = quiet("old"), other = quiet("other")
+    let replacement = Alert(id: old.id, source: old.source, priority: .quiet, title: "New")
+    session.update(visible: [old, other], at: t)
+    session.update(visible: [], at: t + .seconds(1))
+    session.retain([replacement])
+    session.update(visible: [replacement, other], at: t + .seconds(2))
+    #expect(session.finish(at: t + .milliseconds(2799)).isEmpty)
+}
+
+@MainActor @Test func viewportTracksTextThroughScrollingRefreshAndExit() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    var time = SuspendingClock.now
+    panel.exposureTime = { time }
+    panel.windowVisible = { _ in true }
+    var items = (1...7).map { quiet(String($0)) }
+    var commits: [Set<Alert>] = []
+    panel.commitSeen = { seen in
+        commits.append(seen)
+        items.removeAll(where: seen.contains)
+        return items
+    }
+    panel.setUnread(items)
+    time += .seconds(4)
+    panel.expand()
+    time += .seconds(4)
+    panel.showInbox()
+    let scroll = panel.island.inbox
+    let clip = scroll.contentView
+    #expect(scroll.rows.visibleAlerts(in: scroll.rows.visibleRect) == Set(items.prefix(3)))
+    time += .milliseconds(500)
+    clip.scroll(to: CGPoint(x: 0, y: 2 * AlertRows.height))
+    scroll.reflectScrolledClipView(clip)
+    time += .milliseconds(600)
+    panel.refresh()
+    time += .milliseconds(300)
+    items.insert(quiet("new"), at: 2)
+    panel.setUnread(items)
+    #expect(commits.isEmpty && panel.island.inbox.rows.items == items)
+    time += .milliseconds(400)
+    panel.showSettings()
+    #expect(commits == [[quiet("3"), quiet("4"), quiet("5")]])
+    #expect(panel.island.unread.map(\.id) == ["1", "2", "new", "6", "7"])
+    time += .seconds(3)
+    panel.showInbox()
+    time += .milliseconds(799)
+    panel.collapse()
+    #expect(commits.count == 1)
+    panel.showInbox()
+    time += .seconds(2)
+    panel.collapse()
+    #expect(commits.last == [quiet("1"), quiet("2"), quiet("new")])
+    #expect(panel.island.surface == .unread(pill: true))
+    panel.showInbox()
+    time += .seconds(2)
+    panel.collapse()
+    #expect(panel.island.unread.isEmpty && panel.island.surface == .pill)
+}
+
+@MainActor @Test func hiddenWindowAndImmediateActionsDoNotDoubleCommit() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    var time = SuspendingClock.now
+    panel.exposureTime = { time }
+    var commits: [Set<Alert>] = []
+    panel.commitSeen = { commits.append($0); return [] }
+    panel.setUnread([quiet("one"), quiet("two")])
+    panel.showInbox()
+    time += .seconds(5)
+    panel.select(music: false)
+    #expect(commits.isEmpty)
+    panel.windowVisible = { _ in true }
+    panel.showInbox()
+    time += .seconds(2)
+    var opened: [Alert] = []
+    panel.unreadOpened = { opened.append($0) }
+    panel.island.inbox.rows.clicked(quiet("one"))
+    #expect(opened == [quiet("one")] && commits.isEmpty)
+    panel.close()
+    #expect(commits == [[quiet("two")]])
+}
+
+@MainActor @Test func clearButtonDiscardsAlreadySeenBatch() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    var time = SuspendingClock.now
+    panel.exposureTime = { time }
+    panel.windowVisible = { _ in true }
+    panel.commitSeen = { _ in Issue.record("Duplicate commit"); return nil }
+    panel.island.clearUnread = { [weak panel] in panel?.setUnread([]) }
+    panel.setUnread([quiet("one")])
+    panel.showInbox()
+    time += .seconds(2)
+    panel.refresh()
+    let button = panel.island.clearButton
+    #expect(button.sendAction(button.action, to: button.target))
+    #expect(panel.island.unread.isEmpty && panel.island.surface == .music)
+    panel.collapse()
+}
+
+@Test func seenBatchPersistsMixedSourcesAndPreservesProducerChanges() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    var inbox = AlertInbox()
+    let original = try #require(AlertFile.decode(Data("""
+        [{"id":"cpu","title":"CPU"},{"id":"keep","title":"K"},{"id":"changed","title":"A"},
+         {"id":"promote","title":"P"}]
+        """.utf8)))
+    inbox.sync(original)
+    let memory = Alert(id: "memory", source: MemoryAlert.source, priority: .quiet, title: "Memory")
+    inbox.post(memory)
+    inbox.post(Alert(id: "urgent", source: "other", priority: .interrupt, title: "Urgent"))
+    let seen = Set(inbox.unread.filter { $0.id != "keep" })
+    let before = inbox.unread
+    try Data("broken".utf8).write(to: file)
+    #expect(throws: (any Error).self) { try inbox.clearUnread(seen, at: file) }
+    #expect(inbox.unread == before)
+    try Data("""
+        [{"id":"cpu","title":"CPU"},{"id":"keep","title":"K"},{"id":"changed","title":"B"},
+         {"id":"promote","title":"P","priority":"interrupt"},{"id":"fresh","title":"N"}]
+        """.utf8).write(to: file)
+    try inbox.clearUnread(seen, at: file)
+    #expect(Set(inbox.unread.map(\.id)) == ["keep", "changed"])
+    inbox.sync(original)
+    #expect(Set(inbox.unread.map(\.id)) == ["keep", "changed"])
+    let disk = try #require(AlertFile.decode(Data(contentsOf: file)))
+    #expect(disk.map(\.id) == ["keep", "changed", "promote", "fresh"])
+    inbox.sync(disk)
+    #expect(inbox.pending.map(\.id) == ["urgent", "promote"])
+    #expect(inbox.unread.map(\.id) == ["fresh", "changed", "keep"])
+    var restarted = AlertInbox()
+    restarted.sync(disk)
+    #expect(restarted.unread == inbox.unread)
+    #expect(restarted.pending.map(\.id) == ["promote"])
+    let promoted = Alert(id: "cpu", source: "z3", priority: .interrupt, title: "CPU")
+    inbox.sync([promoted])
+    #expect(inbox.pending.contains(promoted))
+}

@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// A short-lived notice dropped into `~/.atoll/alerts.json` by Z3 Code, Feishu bridges or scripts.
-public struct Alert: Equatable, Sendable, Identifiable {
+public struct Alert: Hashable, Sendable, Identifiable {
     public enum Priority: String, Sendable {
         case interrupt, quiet
     }
@@ -53,6 +53,14 @@ public enum AlertFile {
     public static func purge(
         _ ids: Set<String>, at file: URL, priority: Alert.Priority? = nil, lockTimeout: Duration = .seconds(2)
     ) throws -> Bool {
+        var ids = ids
+        return try purge(&ids, at: file, priority: priority, lockTimeout: lockTimeout, matching: nil)
+    }
+
+    fileprivate static func purge(
+        _ ids: inout Set<String>, at file: URL, priority: Alert.Priority?, lockTimeout: Duration,
+        matching snapshots: Set<Alert>?
+    ) throws -> Bool {
         guard !ids.isEmpty else { return false }
         // Coordinate the entire read-modify-write with the Z3 producer. Bound contention
         // so a stalled producer cannot block the user-initiated clear indefinitely.
@@ -74,6 +82,14 @@ public enum AlertFile {
         let data: Data
         do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return false }
         let object = try JSONSerialization.jsonObject(with: data)
+        // A producer may have replaced a row before the directory watcher caught up.
+        // Keep replacements unread while committing the rest of the batch.
+        if let snapshots {
+            for item in rows(object).compactMap(alert)
+            where item.priority == .quiet && ids.contains(item.id) && !snapshots.contains(item) {
+                ids.remove(item.id)
+            }
+        }
         func keep(_ row: Any) -> Bool {
             guard let row = row as? [String: Any], let id = row["id"] as? String else { return true }
             if let priority, decodedPriority(row) != priority { return true }
@@ -240,12 +256,20 @@ public struct AlertInbox: Sendable {
 
     /// Commit the file change first so a failed write leaves the list available for retry.
     public mutating func clearUnread(at file: URL) throws {
-        guard !unread.isEmpty else { return }
-        try AlertFile.purge(Set(filed.map(\.id)), at: file, priority: .quiet, lockTimeout: .milliseconds(150))
-        for alert in unread { consumed[alert.id] = .quiet }
-        filed.removeAll()
-        local.removeAll { $0.priority == .quiet }
-        unread.removeAll()
+        try clearUnread(Set(unread), at: file)
+    }
+
+    public mutating func clearUnread(_ seen: Set<Alert>, at file: URL) throws {
+        let current = seen.intersection(unread)
+        guard !current.isEmpty else { return }
+        var ids = Set(filed.filter(current.contains).map(\.id))
+        _ = try AlertFile.purge(&ids, at: file, priority: .quiet, lockTimeout: .milliseconds(150),
+                                matching: current)
+        ids.formUnion(local.filter(current.contains).map(\.id))
+        for id in ids { consumed[id] = .quiet }
+        filed.removeAll { ids.contains($0.id) }
+        local.removeAll(where: current.contains)
+        merge()
     }
 
     /// Removes an unread alert for good.

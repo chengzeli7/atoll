@@ -300,6 +300,19 @@ import OSLog
                 self.purge([alert.id], priority: .quiet)
                 self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
             }
+            panel.commitSeen = { [weak self, weak panel] seen in
+                guard let self else { return nil }
+                do {
+                    try self.inbox.clearUnread(seen, at: self.alertFile)
+                    // The originating panel is already rendering its destination.
+                    self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
+                    return self.inbox.unread
+                } catch {
+                    Logger(subsystem: "app.atoll.island", category: "alerts").error(
+                        "Seen alert cleanup failed: \(error.localizedDescription, privacy: .public)")
+                    return nil
+                }
+            }
             panel.island.clearUnread = { [weak self] in self?.clearUnread() }
             panel.setTasks(items)
             panel.setUnread(inbox.unread)
@@ -309,6 +322,7 @@ import OSLog
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        panels.forEach { $0.finishExposure() }
         monitors.forEach { NSEvent.removeMonitor($0) }
         deadline?.invalidate()
         pressureSource?.cancel()

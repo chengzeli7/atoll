@@ -122,7 +122,7 @@ Accepts a single alert object, an array, or `{"alerts": [...]}`:
 - **Required fields**: `id`, `title`. `priority` defaults to `quiet`.
 - **`createdAt`**: ISO 8601 timestamp, Unix seconds, or Unix milliseconds. Interrupt alerts older than 10 minutes are ignored.
 - **`url`**: Supports `http(s)` URLs with a host and app deep links (`file:`, `data:`, and script schemes are rejected).
-- **Lifecycle**: Shown interrupts and opened or bulk-cleared alerts are automatically removed from `alerts.json`; deleting an entry retracts it.
+- **Lifecycle**: When the title and summary stay fully visible for 0.8 seconds, the alert is marked as seen. Leaving the unread page removes seen alerts together so the list stays still while reading. Opening one or clearing all still acts immediately. Consumed alerts are removed from `alerts.json`. Deleting an entry retracts it.
 
 ---
 
