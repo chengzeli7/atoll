@@ -11,9 +11,8 @@ import OSLog
     private var items: [Todo] = []
     private var deadline: Timer?
     private var inbox = AlertInbox()
-    private let alertFile = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".atoll").appendingPathComponent(AlertFile.name)
-    private let alertWriter = DispatchQueue(label: "atoll.alerts", qos: .utility)
+    private let alertFile: URL
+    private let alertWriter = DispatchQueue(label: "atoll.alerts", qos: .userInitiated)
     private var pressureSource: DispatchSourceMemoryPressure?
     private var memoryPolicy = MemoryAlertPolicy()
     private let sampler: SystemSampler
@@ -23,14 +22,18 @@ import OSLog
     init(
         preferences: Preferences = Preferences(
             folder: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".atoll")),
+        alertFile: URL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".atoll").appendingPathComponent(AlertFile.name),
         panels: [Panel] = [], sampler: SystemSampler = SystemSampler(),
         currentPressure: @escaping () -> MemoryPressure? = SystemProbe.pressure
     ) {
         self.preferences = preferences
+        self.alertFile = alertFile
         self.panels = panels
         self.sampler = sampler
         self.currentPressure = currentPressure
         super.init()
+        panels.forEach { bindInbox(to: $0) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -224,7 +227,7 @@ import OSLog
         scheduleDeadline()
     }
 
-    private func receive(_ list: [Alert]) {
+    func receive(_ list: [Alert]) {
         purge(inbox.sync(list))
         publishAlerts()
     }
@@ -277,6 +280,28 @@ import OSLog
         }
     }
 
+    private func bindInbox(to panel: Panel) {
+        panel.unreadOpened = { [weak self, weak panel] alert in
+            guard let self, self.inbox.read(alert.id) != nil else { return }
+            self.purge([alert.id], priority: .quiet)
+            self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
+        }
+        panel.commitSeen = { [weak self, weak panel] seen in
+            guard let self else { return nil }
+            do {
+                try self.inbox.clearUnread(seen, at: self.alertFile)
+                // The originating panel is already rendering its destination.
+                self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
+                return self.inbox.unread
+            } catch {
+                Logger(subsystem: "app.atoll.island", category: "alerts").error(
+                    "Seen alert cleanup failed: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
+        }
+        panel.island.clearUnread = { [weak self] in self?.clearUnread() }
+    }
+
     @objc private func rebuild() {
         for panel in panels {
             panel.collapse()
@@ -295,25 +320,7 @@ import OSLog
                 // Let the capsule settle before the next one appears.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self?.presentNext() }
             }
-            panel.unreadOpened = { [weak self, weak panel] alert in
-                guard let self, self.inbox.read(alert.id) != nil else { return }
-                self.purge([alert.id], priority: .quiet)
-                self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
-            }
-            panel.commitSeen = { [weak self, weak panel] seen in
-                guard let self else { return nil }
-                do {
-                    try self.inbox.clearUnread(seen, at: self.alertFile)
-                    // The originating panel is already rendering its destination.
-                    self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
-                    return self.inbox.unread
-                } catch {
-                    Logger(subsystem: "app.atoll.island", category: "alerts").error(
-                        "Seen alert cleanup failed: \(error.localizedDescription, privacy: .public)")
-                    return nil
-                }
-            }
-            panel.island.clearUnread = { [weak self] in self?.clearUnread() }
+            bindInbox(to: panel)
             panel.setTasks(items)
             panel.setUnread(inbox.unread)
             panel.orderFrontRegardless()

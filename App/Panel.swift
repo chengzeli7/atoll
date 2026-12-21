@@ -30,6 +30,9 @@ import AtollCore
     private var visibleAfter = SuspendingClock.now
     var exposureTime: () -> SuspendingClock.Instant = { .now }
     var windowVisible: (NSWindow) -> Bool = { $0.isVisible && $0.occlusionState.contains(.visible) }
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    private var screensAwake = true
+    private var sessionActive = true
     static let morphDuration = 0.3
     private var wheel = WheelGesture()
     private let grace = ExitGrace()
@@ -115,6 +118,13 @@ import AtollCore
         NotificationCenter.default.addObserver(
             self, selector: #selector(updateExposure), name: NSWindow.didChangeOcclusionStateNotification,
             object: self)
+        for name in [
+            NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification,
+        ] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                self, selector: #selector(workspaceChanged(_:)), name: name, object: nil)
+        }
         refresh()
     }
 
@@ -431,10 +441,21 @@ import AtollCore
             width: page.size.width, height: page.size.height)
     }
 
+    @objc func workspaceChanged(_ notification: Notification) {
+        switch notification.name {
+        case NSWorkspace.screensDidSleepNotification: screensAwake = false
+        case NSWorkspace.screensDidWakeNotification: screensAwake = true
+        case NSWorkspace.sessionDidResignActiveNotification: sessionActive = false
+        case NSWorkspace.sessionDidBecomeActiveNotification: sessionActive = true
+        default: return
+        }
+        updateExposure()
+    }
+
     @objc private func updateExposure() {
         guard exposure != nil, case .inbox = island.surface else { return }
         let rows = island.inbox.rows
-        let visible = windowVisible(self) && !rows.isHiddenOrHasHiddenAncestor
+        let visible = screensAwake && sessionActive && windowVisible(self) && !rows.isHiddenOrHasHiddenAncestor
             ? rows.visibleAlerts(in: rows.visibleRect) : []
         exposure?.update(visible: visible, at: max(exposureTime(), visibleAfter))
     }
@@ -459,7 +480,7 @@ import AtollCore
         defer {
             if inboxPage {
                 if exposure == nil {
-                    let delay = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    let delay = reduceMotion()
                         ? 0 : (wasExpanded ? Island.pageDuration : Self.morphDuration)
                     visibleAfter = exposureTime() + .seconds(delay)
                     exposure = UnreadExposure()
@@ -479,7 +500,7 @@ import AtollCore
         }
         transitionID += 1
         let ticket = transitionID
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduced = reduceMotion()
         let animate = old != page && !reduced
         let finalSize = CGSize(width: page.size.width + 2 * page.ear, height: page.size.height)
         let area =

@@ -111,8 +111,8 @@ import AppKit
                 thumb.removeAnimation(forKey: "switch")
             }
             thumb.frame = destination
-            selected = tab
         }
+        selected = tab
         musicButton.isEnabled = available
         if !music && available {
             musicButton.image = nil

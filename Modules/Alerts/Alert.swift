@@ -44,6 +44,10 @@ public enum AlertFile {
     /// Decodes an array, a single alert object, or `{"alerts": [...]}`. Returns nil for unreadable JSON.
     public static func decode(_ bytes: Data) -> [Alert]? {
         guard let object = try? JSONSerialization.jsonObject(with: bytes) else { return nil }
+        return uniqueAlerts(in: object)
+    }
+
+    private static func uniqueAlerts(in object: Any) -> [Alert] {
         var seen = Set<String>()
         return rows(object).compactMap(alert).filter { seen.insert($0.id).inserted }
     }
@@ -85,7 +89,7 @@ public enum AlertFile {
         // A producer may have replaced a row before the directory watcher caught up.
         // Keep replacements unread while committing the rest of the batch.
         if let snapshots {
-            for item in rows(object).compactMap(alert)
+            for item in uniqueAlerts(in: object)
             where item.priority == .quiet && ids.contains(item.id) && !snapshots.contains(item) {
                 ids.remove(item.id)
             }

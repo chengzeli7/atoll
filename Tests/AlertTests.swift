@@ -19,7 +19,7 @@ private func scratch() -> URL {
 
 @MainActor private func expectRail(_ panel: Panel, _ tab: PageSwitch.Tab?) {
     let rail = panel.island.pages
-    #expect(rail.selected == tab || tab == nil)
+    #expect(rail.selected == tab)
     #expect(rail.thumbVisible == (tab != nil))
     if let tab { #expect(rail.thumbFrame == rail.frame(of: tab)) }
 }
@@ -525,6 +525,7 @@ private func quiet(_ id: String) -> Alert {
     defer { panel.close() }
     var time = SuspendingClock.now
     panel.exposureTime = { time }
+    panel.reduceMotion = { true }
     panel.windowVisible = { _ in true }
     var items = (1...7).map { quiet(String($0)) }
     var commits: [Set<Alert>] = []
@@ -576,6 +577,7 @@ private func quiet(_ id: String) -> Alert {
     let (panel, _) = try playingPanel(folder)
     var time = SuspendingClock.now
     panel.exposureTime = { time }
+    panel.reduceMotion = { true }
     var commits: [Set<Alert>] = []
     panel.commitSeen = { commits.append($0); return [] }
     panel.setUnread([quiet("one"), quiet("two")])
@@ -601,6 +603,7 @@ private func quiet(_ id: String) -> Alert {
     defer { panel.close() }
     var time = SuspendingClock.now
     panel.exposureTime = { time }
+    panel.reduceMotion = { true }
     panel.windowVisible = { _ in true }
     panel.commitSeen = { _ in Issue.record("Duplicate commit"); return nil }
     panel.island.clearUnread = { [weak panel] in panel?.setUnread([]) }
@@ -653,4 +656,109 @@ private func quiet(_ id: String) -> Alert {
     let promoted = Alert(id: "cpu", source: "z3", priority: .interrupt, title: "CPU")
     inbox.sync([promoted])
     #expect(inbox.pending.contains(promoted))
+}
+
+@MainActor @Test func returningToInboxRestoresScrollRouting() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    panel.setUnread((1...5).map { quiet(String($0)) })
+    panel.showInbox()
+    panel.showSettings()
+    panel.showSettings()
+    #expect(panel.island.surface == .inbox(5))
+    #expect(panel.island.pages.selected == nil)
+    #expect(try panel.wheelAction(wheelEvent(-30, at: 1)) == .pass)
+}
+
+@Test func duplicateQuietIDsFollowFirstDecodedRowWhenClearing() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    let data = Data(#"[{"id":"a","title":"A"},{"id":"a","title":"duplicate"}]"#.utf8)
+    for manual in [false, true] {
+        try data.write(to: file)
+        var inbox = AlertInbox()
+        inbox.sync(try #require(AlertFile.decode(data)))
+        #expect(inbox.unread.map(\.title) == ["A"])
+        if manual { try inbox.clearUnread(at: file) }
+        else { try inbox.clearUnread(Set(inbox.unread), at: file) }
+        #expect(inbox.unread.isEmpty)
+        #expect(AlertFile.decode(try Data(contentsOf: file)) == [])
+    }
+}
+
+@MainActor @Test func suspendedOrOccludedIntervalsNeverAccumulateDwell() throws {
+    let folder = scratch()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (panel, _) = try playingPanel(folder)
+    defer { panel.close() }
+    var time = SuspendingClock.now
+    var visible = true
+    panel.exposureTime = { time }
+    panel.windowVisible = { _ in visible }
+    panel.reduceMotion = { false }
+    var commits: [Set<Alert>] = []
+    panel.commitSeen = { commits.append($0); return [] }
+    panel.setUnread([quiet("first")])
+    panel.showInbox()
+    time += .seconds(Panel.morphDuration) + .milliseconds(799)
+    panel.collapse()
+    #expect(commits.isEmpty)
+    panel.showInbox()
+    time += .seconds(Panel.morphDuration) + .milliseconds(799)
+    visible = false
+    NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+    time += .seconds(3)
+    visible = true
+    NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: panel)
+    time += .milliseconds(799)
+    panel.workspaceChanged(Notification(name: NSWorkspace.screensDidSleepNotification))
+    panel.setUnread([quiet("new"), quiet("first")])
+    time += .seconds(10)
+    panel.workspaceChanged(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
+    panel.workspaceChanged(Notification(name: NSWorkspace.screensDidWakeNotification))
+    time += .seconds(2)
+    panel.workspaceChanged(Notification(name: NSWorkspace.sessionDidBecomeActiveNotification))
+    time += .milliseconds(799)
+    panel.collapse()
+    #expect(commits.isEmpty)
+    panel.showInbox()
+    time += .seconds(Panel.morphDuration) + .milliseconds(800)
+    panel.collapse()
+    #expect(commits == [[quiet("first"), quiet("new")]])
+}
+
+@MainActor @Test func failedCleanupKeepsBothBadgesAndTerminationRetriesAfterViewing() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    let (first, _) = try playingPanel(folder)
+    let (other, _) = try playingPanel(folder)
+    defer { first.close(); other.close() }
+    let app = AppDelegate(preferences: Preferences(folder: folder), alertFile: file, panels: [first, other])
+    let data = Data(#"[{"id":"a","title":"A"}]"#.utf8)
+    let items = try #require(AlertFile.decode(data))
+    app.receive(items)
+    var time = SuspendingClock.now
+    first.windowVisible = { _ in true }
+    first.exposureTime = { time }
+    first.showInbox()
+    time += .seconds(2)
+    try Data("broken".utf8).write(to: file)
+    first.collapse()
+    #expect(first.island.surface == .unread(pill: true))
+    #expect(first.island.unread == items && other.island.unread == items)
+    try data.write(to: file)
+    first.showInbox()
+    time += .seconds(2)
+    app.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
+    #expect(first.island.unread.isEmpty && other.island.unread.isEmpty)
+    #expect(other.island.surface == .pill)
+    #expect(AlertFile.decode(try Data(contentsOf: file)) == [])
+    app.receive(items)
+    #expect(first.island.unread.isEmpty && other.island.unread.isEmpty)
 }
