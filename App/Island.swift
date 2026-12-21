@@ -46,6 +46,19 @@ import AtollCore
     var tapAlert: () -> Void = {}
     var openInbox: () -> Void = {}
     var readAlert: (Alert) -> Void = { _ in }
+    var clearUnread: () -> Void = {}
+    private(set) lazy var clearButton: Control = {
+        let button = Control(CGRect(x: 428, y: 19, width: 68, height: 24), "清空未读", rest: 0.09, hover: 0.18) {
+            [weak self] in
+            self?.clearUnread()
+        }
+        button.isHidden = true
+        button.imagePosition = .noImage
+        button.title = "清空未读"
+        button.font = .systemFont(ofSize: 11, weight: .medium)
+        button.contentTintColor = ink(0.85)
+        return button
+    }()
     private var mountedInbox: AlertScroll?
     var inbox: AlertScroll {
         if let mountedInbox { return mountedInbox }
@@ -53,6 +66,7 @@ import AtollCore
         view.isHidden = true
         view.rows.clicked = { [weak self] in self?.readAlert($0) }
         viewport.addSubview(view)
+        viewport.addSubview(clearButton)
         mountedInbox = view
         return view
     }
@@ -264,8 +278,9 @@ import AtollCore
         scrubber.isHidden = !music
         scrubber.refresh(active: music)
         if page == .settings { settings.show(true) } else { options?.show(false) }
-        if unreadPage {
+        if case .inbox(let count) = page {
             inbox.isHidden = false
+            clearButton.isHidden = count == 0
             inbox.frame = CGRect(x: 18, y: 48, width: 490, height: 124)
             if inbox.rows.items != unread { inbox.rows.items = unread }
             if !wasUnreadPage {
@@ -274,6 +289,7 @@ import AtollCore
             }
         } else {
             mountedInbox?.isHidden = true
+            if mountedInbox != nil { clearButton.isHidden = true }
         }
         if music && media.slots.dual && !media.favorites.needsAccess {
             if strip == nil {
@@ -399,10 +415,9 @@ import AtollCore
             }
         case .inbox(let count):
             label("未读", CGRect(x: 26, y: 20, width: 130, height: 22), 13, weight: .semibold)
-            label(
-                "\(count) 条 · 打开即移除", CGRect(x: 296, y: 20, width: 200, height: 22), 11, color: ink(0.42),
-                alignment: .right)
-            if count == 0 {
+            if count > 0 {
+                label("\(count) 条", CGRect(x: 58, y: 20, width: 80, height: 22), 11, color: ink(0.58))
+            } else {
                 label(
                     "没有未读", CGRect(x: 0, y: 80, width: 514, height: 20), 13, color: ink(0.76),
                     weight: .medium, alignment: .center)

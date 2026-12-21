@@ -20,6 +20,7 @@ import AtollCore
     static let columnWidth: CGFloat = 218
     static let rowCenters: [CGFloat] = [50, 75, 100, 125]
     static let footerCenter: CGFloat = 150
+    static let footerWidth = columns[1] + columnWidth - columns[0] - 64
     /// Value slot right of an inline bar.
     static let barValueWidth: CGFloat = 98
     static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -122,7 +123,7 @@ import AtollCore
     struct Values: Equatable {
         var cpu, memory, pressure, free, swap, disk, battery, thermal, uptime, top: String
 
-        init(_ s: SystemSnapshot?) {
+        @MainActor init(_ s: SystemSnapshot?) {
             let dash = SystemFormat.placeholder
             cpu = SystemFormat.percent(s?.cpu)
             memory = s.map { $0.memoryTotal > 0 ? SystemFormat.pair($0.memoryUsed, $0.memoryTotal) : dash } ?? dash
@@ -133,8 +134,31 @@ import AtollCore
             battery = s?.battery?.text ?? dash
             thermal = s?.thermal.text ?? dash
             uptime = s.map { SystemFormat.uptime($0.uptime) } ?? dash
-            top = SystemFormat.top(s?.top ?? [])
+            top = SystemStatus.fittedTop(s?.top ?? [])
         }
+    }
+
+    /// Shorten names first so even the last group's memory reading remains visible.
+    static func fittedTop(_ rows: [ProcessUsage]) -> String {
+        let font = Typeface.font(12)
+        var line = SystemFormat.top(rows)
+        guard Typeface.width(line, font: font) > footerWidth else { return line }
+        var low = 0
+        var high = rows.map(\.name.count).max() ?? 0
+        while low <= high {
+            let limit = (low + high) / 2
+            let candidate = SystemFormat.top(rows.map { row in
+                guard row.name.count > limit + 1 else { return row }
+                return ProcessUsage(name: String(row.name.prefix(limit)) + "…", bytes: row.bytes)
+            })
+            if Typeface.width(candidate, font: font) <= footerWidth {
+                line = candidate
+                low = limit + 1
+            } else {
+                high = limit - 1
+            }
+        }
+        return line
     }
 
     private func color(_ strain: MemoryStrain) -> NSColor {
@@ -197,7 +221,7 @@ import AtollCore
         value(text.uptime, right, rows[3])
         name("占用最多", left, Self.footerCenter)
         label(
-            text.top, CGRect(x: left + 64, y: Self.footerCenter - 10, width: right + Self.columnWidth - left - 64, height: 20),
+            text.top, CGRect(x: left + 64, y: Self.footerCenter - 10, width: Self.footerWidth, height: 20),
             12, color: ink(0.78))
     }
 

@@ -229,6 +229,15 @@ import OSLog
         publishAlerts()
     }
 
+    private func clearUnread() {
+        do {
+            try inbox.clearUnread(at: alertFile)
+            publishAlerts()
+        } catch {
+            NSApp.presentError(error)
+        }
+    }
+
     private func publishAlerts() {
         panels.forEach { $0.setUnread(inbox.unread) }
         presentNext()
@@ -242,11 +251,11 @@ import OSLog
         panel.present(alert)
     }
 
-    private func purge(_ ids: Set<String>) {
+    private func purge(_ ids: Set<String>, priority: Alert.Priority = .interrupt) {
         guard !ids.isEmpty else { return }
         let file = alertFile
         alertWriter.async {
-            do { try AlertFile.purge(ids, at: file) } catch {
+            do { try AlertFile.purge(ids, at: file, priority: priority) } catch {
                 Logger(subsystem: "app.atoll.island", category: "alerts").error(
                     "Alert cleanup failed: \(error.localizedDescription, privacy: .public)")
             }
@@ -288,9 +297,10 @@ import OSLog
             }
             panel.unreadOpened = { [weak self, weak panel] alert in
                 guard let self, self.inbox.read(alert.id) != nil else { return }
-                self.purge([alert.id])
+                self.purge([alert.id], priority: .quiet)
                 self.panels.filter { $0 !== panel }.forEach { $0.setUnread(self.inbox.unread) }
             }
+            panel.island.clearUnread = { [weak self] in self?.clearUnread() }
             panel.setTasks(items)
             panel.setUnread(inbox.unread)
             panel.orderFrontRegardless()

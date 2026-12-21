@@ -122,7 +122,7 @@ Short notices from Z3 Code, Feishu bridges or scripts. Atoll watches it with the
 
 | Field | Required | Notes |
 |---|---|---|
-| `id` | yes | Unique per alert. Atoll never shows the same id twice in one session. |
+| `id` | yes | Unique per alert. Atoll suppresses repeats within a session. A quiet alert may be promoted to an interrupt once with the same id. |
 | `title` | yes | Short title. |
 | `source` | no | `z3` or `feishu` pick an icon. Other names get a neutral bell. |
 | `priority` | no | `interrupt` or `quiet`. Defaults to `quiet`. |
@@ -131,7 +131,7 @@ Short notices from Z3 Code, Feishu bridges or scripts. Atoll watches it with the
 | `createdAt` | no | ISO 8601, Unix seconds or Unix milliseconds. Orders unread items. |
 
 - `interrupt`: the closed island widens into a capsule for 2.5 s. Hover pauses, leaving dismisses after 0.4 s, a click opens `url`. Interrupts older than 10 minutes are dropped without showing.
-- `quiet`: a bell with a count on the closed island. Clicking it lists unread alerts. Opening one removes it.
+- `quiet`: a bell with a count on the closed island. Clicking it lists unread alerts. Opening one removes it. 清空未读 removes all current quiet alerts without opening links or consuming pending interrupts. Coordinate changes to the file with an exclusive flock on `~/.atoll/.alerts.lock` across the full read-modify-write.
 - Atoll deletes shown or opened alerts from the file and keeps no read history. Producers may remove an entry to retract it.
 
 ---

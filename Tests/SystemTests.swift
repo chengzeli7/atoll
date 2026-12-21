@@ -118,7 +118,7 @@ private let mib: UInt64 = 1 << 20
     let top = ProcessUsage.top(rows, limit: 3)
     #expect(top.map(\.name) == ["Android Studio", "Google Chrome", "node"])
     #expect(top[1].bytes == 1_300 * mib)
-    #expect(SystemFormat.top(top) == "Android Studio 3 GB  ·  Google Chrome 1.3 GB  ·  node 200 MB")
+    #expect(SystemFormat.top(top) == "Android Studio ≈3 GB  ·  Google Chrome ≈1.3 GB  ·  node ≈200 MB")
     #expect(SystemFormat.top([]) == "—")
 }
 
@@ -147,7 +147,7 @@ private let mib: UInt64 = 1 << 20
             .quiet, freePercent: 18, top: ProcessUsage(name: "Android Studio", bytes: 6 * gib), now: now))
     #expect(quiet.priority == .quiet && quiet.source == MemoryAlert.source)
     #expect(quiet.title == "内存吃紧")
-    #expect(quiet.summary == "空闲 18% · 最占内存 Android Studio 6 GB")
+    #expect(quiet.summary == "空闲 18% · 最占内存 Android Studio ≈6 GB")
     #expect(quiet.url == nil && quiet.createdAt == now)
     let loud = try #require(MemoryAlert.make(.interrupt, freePercent: nil, top: nil, now: now))
     #expect(loud.priority == .interrupt && loud.title == "内存告急" && loud.summary.isEmpty)
@@ -568,4 +568,51 @@ func pressureScanLeavesMainActorResponsiveAndDropsLateResults(change: String) as
     #expect(abs(fresh - 0.25) < 1e-9)
     #expect(SystemStatus.Values(status.snapshot).cpu == "25%")
     #expect(restarted.duration(to: .now) < .seconds(1))
+}
+
+@MainActor @Test func longProcessNamesLeaveRoomForAllThreeReadings() {
+    let rows = [
+        ProcessUsage(name: "Gradle", bytes: 3 * gib),
+        ProcessUsage(name: String(repeating: "Renderer", count: 12), bytes: 2 * gib),
+        ProcessUsage(name: "Google Chrome", bytes: 500 * mib),
+    ]
+    let text = SystemStatus.fittedTop(rows)
+    #expect(Typeface.width(text, font: Typeface.font(12)) <= SystemStatus.footerWidth)
+    #expect(text.contains("Gradle ≈3 GB") && text.contains("… ≈2 GB") && text.hasSuffix("≈500 MB"))
+}
+
+@Test func javaBuildProcessesUseArgumentsInsteadOfTheRuntimeBundle() {
+    let java = "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java"
+    for main in [
+        "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "org.gradle.wrapper.GradleWrapperMain",
+        "org.jetbrains.kotlin.daemon.KotlinCompileDaemon", "GradleDaemon", "KotlinCompileDaemon",
+        "worker.org.gradle.process.internal.worker.GradleWorkerMain", "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+    ] {
+        #expect(ProcessUsage.group(path: java, arguments: [java, "-Xmx4G", main]) == "Gradle")
+        #expect(ProcessUsage.group(path: "/usr/bin/java", arguments: [main]) == "Gradle")
+    }
+    #expect(ProcessUsage.group(path: java, arguments: ["-Dorg.gradle.test=1", "org.example.Main"]) == "java")
+    #expect(ProcessUsage.group(path: java) == "java")
+    #expect(ProcessUsage.group(path: "/bin/node", arguments: ["GradleDaemon"]) == "node")
+}
+
+@Test func processArgumentsStopBeforeEnvironment() {
+    var bytes = withUnsafeBytes(of: Int32(3)) { Array($0) }
+    bytes += Array("/bin/java\0\0\0java\0\0Main\0org.gradle.Daemon\0".utf8)
+    #expect(SystemProbe.arguments(bytes[...]) == ["java", "", "Main"])
+    #expect(SystemProbe.arguments(bytes.prefix(3)) == [])
+    #expect(SystemProbe.arguments(bytes.prefix(10)) == [])
+}
+
+@Test func memoryEstimatesBoundEachProcessBeforeGrouping() {
+    let rows = [
+        ProcessUsage(name: "Gradle", bytes: ProcessUsage.residentEstimate(footprint: 7 * gib, resident: 2 * gib)),
+        ProcessUsage(name: "Gradle", bytes: ProcessUsage.residentEstimate(footprint: mib, resident: 4 * gib)),
+        ProcessUsage(name: "node", bytes: ProcessUsage.residentEstimate(footprint: 5 * gib, resident: 3 * gib)),
+        ProcessUsage(name: "idle", bytes: ProcessUsage.residentEstimate(footprint: gib, resident: 0)),
+    ]
+    #expect(ProcessUsage.top(rows, limit: 3) == [
+        ProcessUsage(name: "node", bytes: 3 * gib), ProcessUsage(name: "Gradle", bytes: 2 * gib + mib),
+    ])
+    #expect(ProcessUsage.top(rows, limit: 0).isEmpty)
 }

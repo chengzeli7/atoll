@@ -91,7 +91,37 @@ public enum SystemProbe {
         return max(0, now.timeIntervalSince1970 - (Double(boot.tv_sec) + Double(boot.tv_usec) / 1e6))
     }
 
-    /// Largest memory footprints grouped by app. Processes of other users are skipped silently.
+    /// KERN_PROCARGS2 returns argc, the executable path, padding, argv and the environment.
+    /// Only inspect argv, and only for Java launchers.
+    static func arguments(_ bytes: ArraySlice<UInt8>) -> [String] {
+        let header = MemoryLayout<Int32>.size
+        guard bytes.count > header else { return [] }
+        let argc = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        guard argc > 0, let end = bytes.dropFirst(header).firstIndex(of: 0) else { return [] }
+        var rest = bytes[end...].drop(while: { $0 == 0 })
+        var result: [String] = []
+        for _ in 0..<argc {
+            guard let next = rest.firstIndex(of: 0) else { break }
+            result.append(String(decoding: rest[..<next], as: UTF8.self))
+            rest = rest[(next + 1)...]
+        }
+        return result
+    }
+
+    private static func javaArguments(pid: pid_t, buffer: inout [UInt8]) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        if buffer.isEmpty {
+            buffer = [UInt8](repeating: 0, count: Int(sysctl("kern.argmax", Int32(0)) ?? 0))
+        }
+        var size = buffer.count
+        guard size > 0 else { return [] }
+        let status = buffer.withUnsafeMutableBytes {
+            Darwin.sysctl(&mib, 3, $0.baseAddress, &size, nil, 0)
+        }
+        return status == 0 ? arguments(buffer.prefix(size)) : []
+    }
+
+    /// Largest estimated resident groups. Processes of other users are skipped silently.
     public static func topProcesses(limit: Int) -> [ProcessUsage] {
         let estimate = proc_listallpids(nil, 0)
         guard estimate > 0 else { return [] }
@@ -101,24 +131,26 @@ public enum SystemProbe {
         var path = [CChar](repeating: 0, count: 4096)
         var rows: [ProcessUsage] = []
         rows.reserveCapacity(Int(count))
-        for pid in pids.prefix(min(Int(count), pids.count)) where pid > 0 {
+        var seen = Set<pid_t>()
+        var argumentBuffer: [UInt8] = []
+        for pid in pids.prefix(Int(count)) where pid > 0 && seen.insert(pid).inserted {
             var usage = rusage_info_v0()
             let status = withUnsafeMutablePointer(to: &usage) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
                     proc_pid_rusage(pid, RUSAGE_INFO_V0, $0)
                 }
             }
-            guard status == 0, usage.ri_phys_footprint > 0 else { continue }
+            guard status == 0 else { continue }
+            let estimate = ProcessUsage.residentEstimate(
+                footprint: usage.ri_phys_footprint, resident: usage.ri_resident_size)
+            guard estimate > 0 else { continue }
             let length = proc_pidpath(pid, &path, UInt32(path.count))
-            let name: String?
-            if length > 0 {
-                let bytes = path.prefix(Int(length)).map { UInt8(bitPattern: $0) }
-                name = ProcessUsage.group(path: String(decoding: bytes, as: UTF8.self))
-            } else {
-                name = nil
-            }
-            guard let name else { continue }
-            rows.append(ProcessUsage(name: name, bytes: usage.ri_phys_footprint))
+            guard length > 0 else { continue }
+            let bytes = path.prefix(Int(length)).map { UInt8(bitPattern: $0) }
+            let executable = String(decoding: bytes, as: UTF8.self)
+            let args = executable.hasSuffix("/java") ? javaArguments(pid: pid, buffer: &argumentBuffer) : []
+            guard let name = ProcessUsage.group(path: executable, arguments: args) else { continue }
+            rows.append(ProcessUsage(name: name, bytes: estimate))
         }
         return ProcessUsage.top(rows, limit: limit)
     }

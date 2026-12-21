@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A short-lived notice dropped into `~/.atoll/alerts.json` by Z3 Code, Feishu bridges or scripts.
@@ -49,13 +50,33 @@ public enum AlertFile {
 
     /// Removes consumed alerts from the file the producers write. Other entries and unknown keys stay untouched.
     @discardableResult
-    public static func purge(_ ids: Set<String>, at file: URL) throws -> Bool {
+    public static func purge(
+        _ ids: Set<String>, at file: URL, priority: Alert.Priority? = nil, lockTimeout: Duration = .seconds(2)
+    ) throws -> Bool {
         guard !ids.isEmpty else { return false }
+        // Coordinate the entire read-modify-write with the Z3 producer. Bound contention
+        // so a stalled producer cannot block the user-initiated clear indefinitely.
+        let lock = file.deletingLastPathComponent().appendingPathComponent(".alerts.lock")
+        let fd = open(lock.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else {
+            if errno == ENOENT { return false }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        defer { close(fd) }
+        let deadline = ContinuousClock.now.advanced(by: lockTimeout)
+        while flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            guard (code == EWOULDBLOCK || code == EINTR), ContinuousClock.now < deadline else {
+                throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+            }
+            if code == EWOULDBLOCK { usleep(2_000) }
+        }
         let data: Data
         do { data = try Data(contentsOf: file) } catch CocoaError.fileReadNoSuchFile { return false }
-        guard let object = try? JSONSerialization.jsonObject(with: data) else { return false }
+        let object = try JSONSerialization.jsonObject(with: data)
         func keep(_ row: Any) -> Bool {
-            guard let id = (row as? [String: Any])?["id"] as? String else { return true }
+            guard let row = row as? [String: Any], let id = row["id"] as? String else { return true }
+            if let priority, decodedPriority(row) != priority { return true }
             return !ids.contains(id.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         let result: Any
@@ -91,6 +112,10 @@ public enum AlertFile {
         }
     }
 
+    private static func decodedPriority(_ row: [String: Any]) -> Alert.Priority {
+        (row["priority"] as? String).flatMap { Alert.Priority(rawValue: $0.lowercased()) } ?? .quiet
+    }
+
     private static func alert(_ row: Any) -> Alert? {
         guard let row = row as? [String: Any],
             let id = (row["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
@@ -98,7 +123,7 @@ public enum AlertFile {
         else { return nil }
         let source = (row["source"] as? String)?.lowercased() ?? ""
         // Anything not explicitly interrupting stays quiet.
-        let priority = (row["priority"] as? String).flatMap { Alert.Priority(rawValue: $0.lowercased()) } ?? .quiet
+        let priority = decodedPriority(row)
         let summary = (row["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return Alert(
             id: id, source: source, priority: priority, title: title, summary: summary,
@@ -128,7 +153,8 @@ public struct AlertInbox: Sendable {
     public static let staleAfter: TimeInterval = 600
     public private(set) var unread: [Alert] = []
     public private(set) var pending: [Alert] = []
-    private var consumed = Set<String>()
+    // A producer can promote an already read quiet alert to an interrupt with the same ID.
+    private var consumed: [String: Alert.Priority] = [:]
     /// Quiet alerts read from the file, newest first.
     private var filed: [Alert] = []
     /// Alerts Atoll raises itself. They never touch the file, so a reload must not drop them.
@@ -142,11 +168,11 @@ public struct AlertInbox: Sendable {
         var stale = Set<String>()
         var quiet: [Alert] = []
         var loud: [Alert] = []
-        for alert in incoming where !consumed.contains(alert.id) {
+        for alert in incoming where consumed[alert.id] != .interrupt {
             if alert.priority == .quiet {
-                quiet.append(alert)
+                if consumed[alert.id] == nil { quiet.append(alert) }
             } else if let created = alert.createdAt, now.timeIntervalSince(created) > Self.staleAfter {
-                consumed.insert(alert.id)
+                consumed[alert.id] = .interrupt
                 stale.insert(alert.id)
             } else {
                 loud.append(alert)
@@ -190,7 +216,7 @@ public struct AlertInbox: Sendable {
     }
 
     private mutating func merge() {
-        let own = local.filter { $0.priority == .quiet && !consumed.contains($0.id) }
+        let own = local.filter { $0.priority == .quiet && consumed[$0.id] == nil }
         guard !own.isEmpty else {
             unread = filed
             return
@@ -207,16 +233,26 @@ public struct AlertInbox: Sendable {
     public mutating func takeInterrupt() -> Alert? {
         guard !pending.isEmpty else { return nil }
         let alert = pending.removeFirst()
-        consumed.insert(alert.id)
+        consumed[alert.id] = .interrupt
         local.removeAll { $0.id == alert.id }
         return alert
+    }
+
+    /// Commit the file change first so a failed write leaves the list available for retry.
+    public mutating func clearUnread(at file: URL) throws {
+        guard !unread.isEmpty else { return }
+        try AlertFile.purge(Set(filed.map(\.id)), at: file, priority: .quiet, lockTimeout: .milliseconds(150))
+        for alert in unread { consumed[alert.id] = .quiet }
+        filed.removeAll()
+        local.removeAll { $0.priority == .quiet }
+        unread.removeAll()
     }
 
     /// Removes an unread alert for good.
     @discardableResult
     public mutating func read(_ id: String) -> Alert? {
         guard let index = unread.firstIndex(where: { $0.id == id }) else { return nil }
-        consumed.insert(id)
+        consumed[id] = .quiet
         filed.removeAll { $0.id == id }
         local.removeAll { $0.id == id }
         return unread.remove(at: index)

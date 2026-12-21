@@ -78,7 +78,7 @@ open build/Atoll.app
 - **Expand / Collapse** — Hover the top-center notch to expand; move out for 180 ms to collapse, or click outside / press `Esc` to dismiss immediately.
 - **Navigation** — Scroll down to cycle through Music → Tasks → Settings → Music, or up in reverse. In a long task list, start a new gesture at the top or bottom to change pages. Horizontal swipes still switch between Music and Tasks, and the right rail jumps directly to any page. Reopening remembers the last page you stayed on (before a manual visit, active playback opens Music and otherwise Tasks). Settings opens on `本机`; click the gear again to return to the previous page.
 - **Settings (`~/.atoll/config.json`)** — Toggle collapsed playback visibility (`showPlaybackWhenCollapsed`, default `true`), automatic NetEase pause on external media (`pauseNetEaseForExternalMedia`, default `true`), and inspect macOS Accessibility trust status.
-- **Machine Status (Settings → 本机)** — CPU, memory used / total, kernel memory pressure with the same free percentage `memory_pressure` prints (below 25% turns amber), swap, boot volume space, battery, thermal state, uptime, and the three apps with the largest memory footprint. It samples off the main actor every 2 s only while this section is on screen, stops the moment you leave, and keeps the previous CPU reading while collecting a fresh delta on reopen so CPU never flashes `0%`.
+- **Machine Status (Settings → 本机)** — CPU, memory used / total, kernel memory pressure with the same free percentage `memory_pressure` prints (below 25% turns amber), swap, boot volume space, battery, thermal state, uptime, and the three groups with the largest estimated resident memory. It samples off the main actor every 2 s only while this section is on screen, stops the moment you leave, and keeps the previous CPU reading while collecting a fresh delta on reopen so CPU never flashes `0%`.
 - **Memory Alerts** — A kernel memory pressure dispatch source (no polling, sampled off the main actor) raises a quiet bell when the kernel reports pressure while free memory is below 25%, and a 2.5 s capsule when pressure turns critical or free memory falls below 10%; at most once per 15 minutes, retracting unread notices and stale capsules once pressure returns to normal. Opening either jumps to the status section without overwriting your remembered page. Toggle with the switch on that section (`memoryPressureAlerts`, default `true`).
 - **Background Favorites** — Clicking the heart toggles NetEase favorites via its menu item in the background (requires Accessibility permission; Apple Music uses AppleScript Automation).
 
@@ -122,7 +122,7 @@ Accepts a single alert object, an array, or `{"alerts": [...]}`:
 - **Required fields**: `id`, `title`. `priority` defaults to `quiet`.
 - **`createdAt`**: ISO 8601 timestamp, Unix seconds, or Unix milliseconds. Interrupt alerts older than 10 minutes are ignored.
 - **`url`**: Supports `http(s)` URLs with a host and app deep links (`file:`, `data:`, and script schemes are rejected).
-- **Lifecycle**: Shown interrupts and opened alerts are automatically removed from `alerts.json`; deleting an entry retracts it.
+- **Lifecycle**: Shown interrupts and opened or bulk-cleared alerts are automatically removed from `alerts.json`; deleting an entry retracts it.
 
 ---
 

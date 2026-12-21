@@ -394,3 +394,91 @@ private func scratch() -> URL {
     inbox.sync([Alert(id: "q1", source: "feishu", priority: .quiet, title: "Q1")], now: now)
     #expect(inbox.unread.isEmpty)
 }
+
+@MainActor @Test func clearUnreadPersistsWithoutOpeningOrDroppingNewAlerts() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    let (panel, _) = try playingPanel(folder)
+    defer {
+        panel.collapse()
+        panel.close()
+    }
+    var inbox = AlertInbox()
+    let alerts = try #require(AlertFile.decode(Data("""
+        [{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"i","title":"I","priority":"interrupt"}]
+        """.utf8)))
+    inbox.sync(alerts)
+    inbox.post(Alert(id: "memory", source: "atoll", priority: .quiet, title: "Memory"))
+    inbox.post(Alert(id: "urgent", source: "local", priority: .interrupt, title: "Urgent"))
+    panel.unreadOpened = { _ in Issue.record("Clear must not open individual alerts") }
+    panel.island.clearUnread = { [weak panel] in
+        do {
+            try inbox.clearUnread(at: file)
+            panel?.setUnread(inbox.unread)
+        } catch { Issue.record(error) }
+    }
+    panel.setUnread(inbox.unread)
+    panel.showInbox()
+    let button = panel.island.clearButton
+    #expect(!button.isHidden && panel.island.surface == .inbox(3))
+    #expect(button.frame.maxY < panel.island.inbox.frame.minY)
+    // A producer appended a new entry before the watcher could deliver it.
+    try Data("""
+        [{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"i","title":"I","priority":"interrupt"},
+         {"id":"new","title":"New"}]
+        """.utf8).write(to: file)
+    // Dispatch the real target/action without blocking other main-actor tests for a click animation.
+    #expect(button.sendAction(button.action, to: button.target))
+    #expect(button.isHidden && panel.island.surface == .music && inbox.unread.isEmpty)
+    #expect(inbox.pending.map(\.id) == ["i", "urgent"])
+    inbox.sync(alerts)
+    #expect(inbox.unread.isEmpty)
+    var restarted = AlertInbox()
+    restarted.sync(try #require(AlertFile.decode(Data(contentsOf: file))))
+    #expect(restarted.unread.map(\.id) == ["new"] && restarted.pending.map(\.id) == ["i"])
+    panel.island.refresh(.inbox(0))
+    #expect(button.isHidden)
+}
+
+@Test func clearUnreadPreservesPriorityUpgrade() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    var inbox = AlertInbox()
+    inbox.sync([Alert(id: "cpu", source: "z3", priority: .quiet, title: "CPU")])
+    try Data(#"[{"id":"cpu","title":"Sustained","priority":"INTERRUPT"}]"#.utf8).write(to: file)
+    try inbox.clearUnread(at: file)
+    let promoted = try #require(AlertFile.decode(Data(contentsOf: file)))
+    inbox.sync(promoted)
+    #expect(inbox.pending.map(\.id) == ["cpu"] && inbox.unread.isEmpty)
+    let taken = inbox.takeInterrupt()
+    #expect(taken?.id == "cpu")
+    inbox.sync(promoted)
+    #expect(inbox.pending.isEmpty)
+}
+
+@Test func clearUnreadRespectsProducerLock() throws {
+    let folder = scratch()
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(AlertFile.name)
+    let original = Data(#"[{"id":"a","title":"A"}]"#.utf8)
+    try original.write(to: file)
+    let producer = open(folder.appendingPathComponent(".alerts.lock").path, O_CREAT | O_RDWR, 0o600)
+    try #require(producer >= 0)
+    defer { close(producer) }
+    try #require(flock(producer, LOCK_EX | LOCK_NB) == 0)
+    var inbox = AlertInbox()
+    inbox.sync(try #require(AlertFile.decode(original)))
+    #expect(throws: POSIXError.self) { try inbox.clearUnread(at: file) }
+    #expect(inbox.unread.map(\.id) == ["a"])
+    #expect(try Data(contentsOf: file) == original)
+    try #require(flock(producer, LOCK_UN) == 0)
+    try inbox.clearUnread(at: file)
+    try inbox.clearUnread(at: file)
+    #expect(inbox.unread.isEmpty)
+    #expect(AlertFile.decode(try Data(contentsOf: file)) == [])
+}

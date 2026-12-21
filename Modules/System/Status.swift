@@ -131,19 +131,34 @@ public struct ProcessUsage: Equatable, Sendable {
         self.bytes = bytes
     }
 
-    /// Groups helpers under their outermost app bundle, e.g. Chrome renderers under "Google Chrome".
-    public static func group(path: String) -> String? {
+    /// A bundled Java runtime can be used independently of the IDE that shipped it.
+    public static func group(path: String, arguments: [String] = []) -> String? {
         let parts = path.split(separator: "/")
+        if parts.last == "java" {
+            let build = arguments.contains { argument in
+                let name = argument.split(separator: ".").last
+                return argument.hasPrefix("org.gradle.") || argument.hasPrefix("worker.org.gradle.")
+                    || name == "GradleDaemon" || name == "GradleWorkerMain"
+                    || name == "KotlinCompileDaemon" || name == "K2JVMCompiler"
+            }
+            return build ? "Gradle" : "java"
+        }
         if let app = parts.first(where: { $0.hasSuffix(".app") && $0.count > 4 }) {
             return String(app.dropLast(4))
         }
         return parts.last.map(String.init)
     }
 
-    /// Sums footprints per name and keeps the largest groups.
+    /// RSS includes shared mappings. Footprint can include compressed or swapped pages.
+    /// Bound each process by both readings before grouping, without scaling to the host total.
+    static func residentEstimate(footprint: UInt64, resident: UInt64) -> UInt64 {
+        min(footprint, resident)
+    }
+
+    /// Sums resident estimates per name and keeps the largest groups.
     public static func top(_ rows: [ProcessUsage], limit: Int) -> [ProcessUsage] {
         var sums: [String: UInt64] = [:]
-        for row in rows where !row.name.isEmpty { sums[row.name, default: 0] &+= row.bytes }
+        for row in rows where !row.name.isEmpty && row.bytes > 0 { sums[row.name, default: 0] += row.bytes }
         return sums.map { ProcessUsage(name: $0.key, bytes: $0.value) }
             .sorted { $0.bytes != $1.bytes ? $0.bytes > $1.bytes : $0.name < $1.name }
             .prefix(max(0, limit)).map { $0 }
@@ -241,7 +256,7 @@ public enum SystemFormat {
     }
 
     public static func top(_ rows: [ProcessUsage]) -> String {
-        rows.isEmpty ? placeholder : rows.map { "\($0.name) \(bytes($0.bytes))" }.joined(separator: "  ·  ")
+        rows.isEmpty ? placeholder : rows.map { "\($0.name) ≈\(bytes($0.bytes))" }.joined(separator: "  ·  ")
     }
 
     private static func trimmed(_ value: Double, digits: Int) -> String {
@@ -290,7 +305,7 @@ public enum MemoryAlert {
         }
         var parts: [String] = []
         if let freePercent { parts.append("空闲 \(freePercent)%") }
-        if let top { parts.append("最占内存 \(top.name) \(SystemFormat.bytes(top.bytes))") }
+        if let top { parts.append("最占内存 \(top.name) ≈\(SystemFormat.bytes(top.bytes))") }
         return Alert(
             id: "atoll-memory-\(Int(now.timeIntervalSince1970 * 1000))", source: source, priority: priority,
             title: priority == .interrupt ? "内存告急" : "内存吃紧", summary: parts.joined(separator: " · "),
